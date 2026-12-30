@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>집필실</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><link rel="icon" href="../icon-192.png">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://oauth2.googleapis.com https://www.googleapis.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+
+<link rel="stylesheet" href="../fonts/gowun.css"><link rel="stylesheet" href="style.css"></head>
+<body>
+<header>
+  <div class="hl"><button id="sideBtn" title="왼쪽 창 접기, 펴기 (Ctrl+B)" aria-label="왼쪽 창 접기, 펴기"></button><button id="homeBtn" title="홈, 작품 모아 보기" aria-label="홈"></button><div id="works" role="tablist" aria-label="열린 작품"></div><button id="workBtn" title="다른 작품 열기, 작품 메뉴" aria-label="다른 작품 열기"></button></div>
+  <div class="tools">
+    <button id="splitBtn" title="Ctrl+\">나란히 보기</button><button id="darkBtn" title="밝은 화면과 어두운 화면 바꾸기"></button><button id="viewBtn">화면 설정</button>
+  </div>
+</header>
+<main>
+  <aside id="aside"><div class="sw" role="tablist"><button role="tab" data-side="list">목록</button><button role="tab" data-side="claude" title="Ctrl+J">클로드</button></div>
+    <div id="list"><nav id="tabs" role="tablist"><button role="tab" data-tab="문서">문서</button><button role="tab" data-tab="등장인물">등장인물</button><button role="tab" data-tab="플롯">플롯</button></nav><div class="sb"><input type="text" id="q" placeholder="작품 안에서 검색" aria-label="작품 안에서 검색" title="Ctrl+Shift+F" spellcheck="false"></div><div id="side"></div><div id="picks" hidden></div><div class="ft"><button id="openBtn" title="PC의 txt, md, hwpx 파일 열기 (Ctrl+O)">파일 열기</button><button id="store" title="지금 문서가 저장된 폴더를 탐색기로 열기">저장 폴더</button><button id="trash" title="휴지통 폴더 열기">휴지통</button></div></div>
+    <div id="chat" hidden><div class="ct"><select id="cmodel" aria-label="모델"><option value="">기본 모델</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option></select><button id="cnew">새 대화</button></div>
+      <div id="clog" aria-live="polite"></div>
+      <form id="cform"><button type="button" id="ctidy" title="원고에 나온 인물과 설정을 찾아 자료 문서로 정리합니다">원고 읽고 자료 정리</button><div id="cctx"></div><textarea id="cin" rows="3" placeholder="클로드에게 부탁하기" spellcheck="false"></textarea>
+        <div class="cb"><select id="cperm" aria-label="클로드가 할 수 있는 일" title="고치기 전 내용은 이전 버전에 남습니다"><option value="">읽기만</option><option value="notes">자료 정리까지</option><option value="all">원고 고치기까지</option></select><button class="primary" id="csend">보내기</button></div></form></div>
+  <div id="grip" role="separator" aria-orientation="vertical"></div></aside>
+  <section class="pane" id="left"></section>
+  <section class="pane" id="right" hidden></section>
+  <aside id="check" hidden aria-label="교정 점검"></aside>
+  <div id="home" hidden></div>
+</main>
+<footer><span id="cnt"></span><span class="bar"><b id="bar"></b></span><span id="left2"></span><span id="sel"></span><span class="gap"></span><button id="cloud"></button><span id="total"></span><span id="state" role="status"></span></footer>
+<div id="pop" hidden></div><div id="toast" role="status" hidden></div>
+<dialog id="ask"><form method="dialog"><h2></h2><p></p><input type="text" spellcheck="false"><div class="row"><button value="no" type="button">취소</button><button value="ok" class="primary">확인</button></div></form></dialog>
+<dialog id="info"><form method="dialog"><h2>작품 정보</h2><label>제목<input type="text" id="iTitle" spellcheck="false"></label><label>작품 설명<textarea id="iDesc" spellcheck="false" placeholder="줄거리, 소개글, 기획 의도 등을 적어 두세요"></textarea></label><div class="row"><span id="iNote"></span><button type="button" id="iNo">취소</button><button class="primary" id="iOk"></button></div></form></dialog>
+<dialog id="gbox" aria-label="구글 드라이브 동기화"></dialog>
+<dialog id="form"><form method="dialog"><h2></h2><p></p><div class="fs"></div><div class="row"><button type="button" class="no">취소</button><button class="primary ok" value="ok"></button></div></form></dialog><datalist id="names"></datalist>
+<dialog id="hist"><div class="hh"><h2>이전 버전</h2><button id="histX">닫기</button></div><div class="hb"><ul id="hl"></ul><div class="hp"><pre id="hprev"></pre><div class="row"><span id="hinfo"></span><button class="primary" id="hback">이 버전으로 되돌리기</button></div></div></div></dialog>
+<div id="gate"></div><script src="../code.js"></script><script src="core.js"></script></body></html>

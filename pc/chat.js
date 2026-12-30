@@ -1,0 +1,107 @@
+/* 왼쪽 클로드 대화창 */
+const C = { log: [], session: null, busy: null, ready: null, loaded: null };
+const QUICK = ['지금 회차를 읽고 막히거나 어색한 부분을 짚어 줘', '앞 회차와 설정이 어긋나는 곳이 있는지 봐 줘', '다음 회차 전개를 3가지로 제안해 줘'];
+const PHASE = { Read: '읽는 중', Grep: '찾는 중', Glob: '파일을 찾는 중', Edit: '고치는 중', Write: '쓰는 중' };
+const cin = $('#cin'), clog = $('#clog');
+
+function openSide(v) {
+  cfg.side = v; const c = v === 'claude'; $('#list').hidden = c; $('#chat').hidden = !c;
+  document.querySelectorAll('.sw button').forEach(b => b.setAttribute('aria-selected', b.dataset.side === v)); aw(); api.cfg({ side: v });
+  if (c) { ctx(); loadChat(); if (!C.ready) check(); }
+}
+// 대화할 때는 넓게, 목록을 볼 때는 좁게. 폭은 각각 기억한다
+function aw() { const k = cfg.side === 'claude' ? 'awChat' : 'awList'; document.documentElement.style.setProperty('--aw', (cfg[k] || (k === 'awChat' ? 380 : 264)) + 'px'); return k; }
+$('.sw').onclick = e => { const b = e.target.closest('button'); if (b) { openSide(b.dataset.side); if (b.dataset.side === 'claude') cin.focus(); } };
+$('#grip').onpointerdown = e => {
+  const g = e.currentTarget, k = aw(); g.setPointerCapture(e.pointerId);
+  g.onpointermove = m => { cfg[k] = Math.round(Math.max(210, Math.min(innerWidth * .5, m.clientX))); aw(); };
+  g.onpointerup = () => { g.onpointermove = g.onpointerup = null; api.cfg({ [k]: cfg[k] }); };
+};
+
+const check = guard(async () => { C.ready = null; draw(); const s = await api.claudeStatus(); C.found = s.found; C.ready = s.found && s.loggedIn; C.known = true; draw(); });
+let pollT;
+const login = guard(async () => {
+  await api.claudeLogin(); toast('브라우저에서 로그인을 마치면 자동으로 연결됩니다', 6000); clearInterval(pollT); let n = 0;
+  pollT = setInterval(async () => { const s = await api.claudeStatus().catch(() => ({})); if (s.loggedIn || ++n > 60) { clearInterval(pollT); if (s.loggedIn) { C.ready = true; draw(); toast('클로드와 연결되었습니다'); } } }, 4000);
+});
+async function loadChat() { if (!work || C.loaded === work || C.busy) return; const w = work, c = await api.loadChat(w); if (w !== work) return; C.loaded = w; C.log = c.log || []; C.session = c.session || null; draw(); }
+const keep = () => C.loaded && api.saveChat(C.loaded, { session: C.session, log: C.log }).catch(() => {});
+
+const selOf = ed => ed.rel ? ed.ta.value.slice(ed.ta.selectionStart, ed.ta.selectionEnd) : '';
+const target = () => active.rel ? active : L;
+function ctx() { if (cfg?.side !== 'claude') return; const e = target(), s = selOf(e).trim(); $('#cctx').textContent = e.rel ? `함께 보냄: ${nameOf(e.rel)}${s ? `, 선택한 글 ${fmt(count(s))}자` : ''}` : '열린 문서 없음'; }
+document.addEventListener('selectionchange', ctx);
+
+/* 답변 그리기: 문장, 목록, ``` 본문 블록만 다룬다 */
+function inline(p, t) { for (const s of t.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/)) p.append(/^\*\*.+\*\*$/.test(s) ? el('b', { textContent: s.slice(2, -2) }) : /^`.+`$/.test(s) ? el('code', { textContent: s.slice(1, -1) }) : s); return p; }
+function acts(t) {
+  const b = (n, f) => el('button', { type: 'button', textContent: n, onclick: guard(f) });
+  return el('div', { className: 'acts' }, b('본문에 넣기', () => put(t, false)), b('선택한 글과 바꾸기', () => put(t, true)), b('자료로 저장', () => saveNote(null, t)), b('복사', async () => { await api.copy(t); toast('복사했습니다', 1500); }));
+}
+function put(t, swap) {
+  const e = target(); if (!e.rel) throw new Error('먼저 문서를 열어 주세요'); const a = e.ta.selectionStart, z = e.ta.selectionEnd;
+  if (swap && a === z) throw new Error('바꿀 부분을 본문에서 먼저 선택해 주세요');
+  e.ta.focus({ preventScroll: true }); if (!swap) e.ta.setSelectionRange(z, z);
+  document.execCommand('insertText', false, t); toast('넣었습니다. Ctrl+Z로 되돌릴 수 있습니다', 2500);
+}
+function body(t, live) {
+  const out = []; t.split(/^```[^\n]*\n?/m).forEach((s, i, all) => {
+    if (i % 2) { s = s.replace(/\n$/, ''); const k = el('div', { className: 'blk' }, el('pre', { textContent: s })); if (!live || i < all.length - 1) k.append(acts(s)); out.push(k); return; }
+    let para = []; const flush = () => { const x = para.join('\n').trim(); if (x) out.push(inline(el('p'), x)); para = []; };
+    for (const l of s.split('\n')) {
+      let m; if ((m = l.match(/^#{1,6}\s+(.*)/))) { flush(); out.push(inline(el('h4'), m[1])); }
+      else if ((m = l.match(/^\s*(?:[-*]|(\d+)[.)])\s+(.*)/))) { flush(); out.push(inline(el('div', { className: 'li' }), (m[1] ? m[1] + '. ' : '· ') + m[2])); }
+      else if (!l.trim()) flush(); else para.push(l);
+    } flush();
+  }); return out;
+}
+function draw() {
+  const end = clog.scrollHeight - clog.scrollTop - clog.clientHeight < 60, k = [];
+  if (C.ready === null && !C.log.length) k.push(el('div', { className: 'hello' }, el('p', { textContent: '클로드 연결을 확인하고 있습니다' })));
+  else if (C.known && !C.found) k.push(el('div', { className: 'hello' }, el('p', { textContent: '이 PC에서 Claude Code를 찾지 못했습니다. PowerShell을 열어 아래 명령을 붙여넣으면 설치됩니다. 클로드 구독 계정으로 쓰므로 API 키는 필요 없습니다.' }), el('code', { textContent: 'irm https://claude.ai/install.ps1 | iex' }), el('button', { className: 'primary', textContent: '설치 명령 복사', onclick: guard(async () => { await api.copy('irm https://claude.ai/install.ps1 | iex'); toast('복사했습니다'); }) }), el('button', { textContent: '설치를 마쳤어요, 다시 확인', onclick: check })));
+  else if (C.known && !C.ready) k.push(el('div', { className: 'hello' }, el('p', { textContent: 'Claude Code를 찾았습니다. 클로드 계정으로 로그인하면 바로 쓸 수 있습니다.' }), el('button', { className: 'primary', textContent: '클로드 로그인', onclick: login }), el('button', { textContent: '다시 확인', onclick: check })));
+  else if (!C.log.length) k.push(el('div', { className: 'hello' }, el('p', { textContent: '열린 문서와 작품 폴더를 클로드가 직접 읽고 답합니다.' }), ...QUICK.map(q => el('button', { textContent: q, onclick: () => ask_(q) }))));
+  const show = C.known && !C.ready ? [] : C.log;
+  for (const m of show) {
+    if (m.me !== undefined) { const d = el('div', { className: 'me' }, m.me); if (m.ctx) d.append(el('small', { textContent: m.ctx })); k.push(d); continue; }
+    const live = C.busy === m, d = el('div', { className: 'ai' }, ...body(m.ai, live)); if (live) d.append(el('p', { className: 'now', textContent: m.now || '생각하는 중' }));
+    if (!live && m.files?.length) d.append(el('div', { className: 'files' }, ...m.files.map(r => el('button', { textContent: r.split('/')[1] + ' / ' + nameOf(r), onclick: guard(() => pane().open(r)) }))));
+    if (m.err) d.append(el('p', { className: 'err', textContent: m.err })); if (m.auth) d.append(el('button', { className: 'primary', textContent: '클로드 로그인', onclick: login }));
+    if (!live && m.ai && !m.ai.includes('```')) d.append(acts(m.ai)); k.push(d);
+  }
+  clog.replaceChildren(...k); if (end || C.jump) clog.scrollTop = clog.scrollHeight; C.jump = false;
+  $('#csend').textContent = C.busy ? '멈추기' : '보내기'; $('#csend').disabled = !C.busy && !C.ready;
+}
+let drawT; const soon = () => { drawT ||= setTimeout(() => { drawT = null; draw(); }, 60); };
+const ask_ = guard(async (q, perm = $('#cperm').value) => {
+  q = q.trim(); if (!q || C.busy || !C.ready || !work) return; await loadChat();
+  const e = target(), s = selOf(e).trim(); if (e.rel && e.dirty) api.push(e.rel, e.ta.value);
+  const info = [`작품 폴더: ${work}`, e.rel && `지금 연 문서: ${e.rel}`, R.rel && e !== R && `나란히 연 문서: ${R.rel}`].filter(Boolean).join('\n');
+  C.log.push({ me: q, ctx: $('#cctx').textContent.replace('함께 보냄: ', '') }); const m = { ai: '' }; C.log.push(m); C.busy = m; C.jump = true; cin.value = ''; draw();
+  try { await api.claudeAsk({ prompt: `[앱이 붙인 정보]\n${info}${s ? `\n\n[작가가 선택한 글]\n${s}` : ''}\n\n[작가의 부탁]\n${q}`, session: C.session, work, edit: perm, model: $('#cmodel').value }); }
+  catch (x) { m.err = x.message; C.busy = null; draw(); }
+});
+api.on('claude', (t, d) => {
+  const m = C.busy; if (!m) return;
+  if (t === 'text') { m.ai += d; m.now = '쓰는 중'; }
+  else if (t === 'turn') { if (m.ai && !m.ai.endsWith('\n\n')) m.ai += '\n\n'; m.now = '생각하는 중'; }
+  else if (t === 'tool') { if (d.name === 'Edit' || d.name === 'Write') { const p = d.file.replace(/\\/g, '/'), i = p.lastIndexOf(`/${C.loaded}/`); if (i >= 0) { const r = p.slice(i + 1); if (!(m.files ||= []).includes(r)) m.files.push(r); } } m.now = `${d.file ? d.file.split(/[\\/]/).pop() + ' ' : ''}${PHASE[d.name] || '확인하는 중'}`; }
+  else if (t === 'retry') m.now = '연결이 불안정해 다시 시도하는 중';
+  else if (t === 'fresh') m.now = '앞 대화를 이어 갈 수 없어 새로 시작하는 중';
+  else if (t === 'end') { C.session = d.session || null; if (d.text) m.ai += d.text; if (d.stopped) m.err = '멈췄습니다'; if (d.error) m.err = d.error; if (d.auth) m.auth = true; if (m.files) { const f = m.files; refresh().then(() => { const have = new Set(Object.values(docs).flat().map(x => x.rel)); m.files = f.filter(r => have.has(r)); keep(); soon(); }).catch(() => {}); } m.ai = m.ai.trim(); delete m.now; C.busy = null; keep(); if (C.loaded !== work) loadChat(); }
+  soon();
+});
+$('#cform').onsubmit = e => { e.preventDefault(); if (C.busy) api.claudeStop(); else ask_(cin.value); };
+cin.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!C.busy) ask_(cin.value); } };
+$('#cnew').onclick = () => { if (C.busy) return toast('답변이 끝난 뒤 새로 시작할 수 있습니다'); C.log = []; C.session = null; keep(); draw(); cin.focus(); };
+$('#cperm').onchange = e => { cfg.perm = e.target.value; api.cfg({ perm: cfg.perm }); };
+$('#ctidy').onclick = guard(async () => {
+  if (C.busy) return toast('답변이 끝난 뒤 다시 눌러 주세요'); if (!C.ready) return toast('먼저 클로드와 연결해 주세요'); const all = docs['원고'].filter(d => d.chars), e = target(), here = e.rel?.startsWith(work + '/원고/') && all.find(d => d.rel === e.rel), f = here?.folder, o = [];
+  if (here) o.push(['doc', `지금 회차 (${nameOf(here.rel)})`]); const pk = inOrder().filter(r => all.some(d => d.rel === r)); if (pk.length > 1) o.push(['pick', `고른 회차 (${pk.length}개)`]); if (f) o.push(['folder', `${f} 폴더 (${all.filter(d => d.folder === f).length}개)`]); if (all.length) o.push(['all', `원고 전체 (${all.length}개)`]); if (!o.length) return toast('내용이 있는 원고가 없습니다');
+  const r = await form({ title: '원고 읽고 자료 정리', text: '원고에 나온 내용을 설정, 등장인물, 플롯 문서로 만들거나 기존 문서에 덧붙입니다. 원고는 고치지 않습니다. 범위가 넓을수록 사용량을 많이 씁니다.', ok: '정리하기', fields: [{ key: 'w', label: '범위', options: o }, { key: 'c', label: '등장인물', check: true, value: true }, { key: 's', label: '설정 (장소, 세력, 능력, 물건)', check: true, value: true }, { key: 'p', label: '플롯 (회차 요약, 떡밥)', check: true, value: false }] });
+  if (!r) return; const kinds = [r.c && '등장인물', r.s && '설정', r.p && '플롯'].filter(Boolean); if (!kinds.length) return toast('정리할 자료를 1개 이상 골라 주세요');
+  const list = r.w === 'doc' ? [here.rel] : r.w === 'pick' ? pk : (r.w === 'folder' ? all.filter(d => d.folder === f) : all).map(d => d.rel);
+  ask_(`아래 원고를 읽고 새로 나온 내용을 ${kinds.join(', ')} 폴더에 정리해 줘. 이미 문서가 있으면 덧붙여 줘.${r.p ? ' 플롯은 회차별 요약과 심은 떡밥, 거둔 떡밥으로 정리해 줘.' : ''}\n${r.w === 'all' && list.length > 40 ? `원고 폴더의 모든 회차 (${list.length}개)` : list.map(x => '- ' + x.split('/').slice(1).join('/')).join('\n')}`, 'notes');
+});
+$('#cmodel').onchange = e => { cfg.model = e.target.value; api.cfg({ model: cfg.model }); };
+function chatWork() { if (cfg.side === 'claude') { ctx(); loadChat(); } }

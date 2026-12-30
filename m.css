@@ -39,3 +39,16 @@ dialog label{display:block;font-size:14px;color:var(--dim);margin-bottom:12px}di
 @media(min-width:760px){.scroll,.bar h1{max-width:none}.scroll>*{max-width:720px;margin-inline:auto}#ta{padding-inline:max(20px,calc(50vw - 360px))}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .row1 .i{width:42px;padding:0;color:var(--dim);display:grid;place-items:center}
+/* 글쓰기 화면 도구줄 */
+#tools{flex:none;display:flex;align-items:center;gap:2px;padding:0 6px;background:var(--side);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;color:var(--dim)}#tools button{flex:none;min-width:44px;padding:0 8px;display:grid;place-items:center;font-size:15px;white-space:nowrap}#tools .ic{width:20px;height:20px}#tools hr{flex:none;width:1px;height:18px;border:0;background:var(--line);margin:0 4px}
+/* 왼쪽 서랍 */
+#drawer{position:fixed;inset:0;z-index:15}#drawer .dim{position:absolute;inset:0;background:#0009;opacity:0;transition:opacity .2s}#drawer nav{position:absolute;inset:0 auto 0 0;width:min(84vw,360px);background:var(--side);display:flex;flex-direction:column;transform:translateX(-101%);transition:transform .22s cubic-bezier(.2,.7,.3,1);padding-top:env(safe-area-inset-top)}
+#drawer.on .dim{opacity:1}#drawer.on nav{transform:none;box-shadow:0 0 40px #0006}
+.dt{flex:none;display:flex;align-items:center;padding:4px 6px}.dt .sync{flex:1;min-width:0;white-space:nowrap}.dt .i,.df .i{width:46px;padding:0;display:grid;place-items:center;color:var(--dim)}
+.dw{flex:none;display:flex;align-items:center;gap:10px;text-align:left;padding:4px 16px 8px;border-radius:0}.dw b{flex:1;min-width:0;font-size:18px;line-height:1.4;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.dw .ic{width:18px;height:18px;color:var(--dim)}
+#drawer .scroll{padding:6px 10px 24px}.df{flex:none;display:flex;justify-content:space-around;border-top:1px solid var(--line);padding:3px 6px calc(3px + env(safe-area-inset-bottom))}
+.part>button:first-child .ic{width:19px;height:19px;color:var(--dim)}.part .i .ic{width:19px;height:19px}.part.open span{font-weight:650}
+.sec{gap:2px}.sec>span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sec .i{width:42px;padding:0;display:grid;place-items:center}.sec .i .ic{width:19px;height:19px}
+/* 다른 PC 연결 */
+.say{margin:0 14px 12px;color:var(--dim);font-size:15px;line-height:1.65}ol.say{padding-left:20px}.pin{margin:4px 14px 16px;padding:16px 8px;text-align:center;font-size:29px;font-weight:700;letter-spacing:.04em;font-variant-numeric:tabular-nums;background:var(--paper);border:1px solid var(--line);border-radius:14px;user-select:all}.two{display:flex;gap:8px;margin:0 14px 12px}.two button{flex:1;min-height:50px}.sub{border:1px solid var(--line)}
+.df .i{flex:1;width:auto;gap:3px;padding:7px 2px;font-size:12px}
