@@ -137,12 +137,12 @@ function hits(w, s) {
 const keepAll = guard(async w => { online(); const l = [...S.files.values()].filter(r => r.path.startsWith(w + '/') && stale(r)); let n = 0; await pool(l, 6, async r => { await pull(r); if (++n % 10 === 0) toast(`받는 중 ${n}/${l.length}`); }); toast('이 작품은 이제 인터넷 없이도 열립니다'); hooks.list(); });
 
 /* 만들고 고치기 */
-const clean = s => String(s).replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[._]+/, '').replace(/[. ]+$/, '').slice(0, 80).trim();
+const clean = s => String(s).replace(/~(?=\d)/g, '-').replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[._]+/, '').replace(/[. ]+$/, '').slice(0, 80).trim();
 const newDoc = guard(async dir => {
   const sec = dir.split('/')[1]; let name, d = dir;
   if (sec === '원고') { // PC와 같은 방식으로 다음 회차와 넣을 폴더를 정한다
     const root = rangeOf(base(dir)) ? up(dir) : dir, rs = Object.keys(S.dirs).filter(x => up(x) === root && rangeOf(base(x))).map(x => [x, rangeOf(base(x))]).sort((a, b) => a[1][0] - b[1][0]), docs = [...S.files.values()].filter(f => up(f.path) === root || rs.some(([x]) => x === up(f.path))), nums = docs.map(f => numOf(base(f.path)) || 0), n = Math.max(0, ...nums) + 1, zero = docs[nums.indexOf(n - 1)] && base(docs[nums.indexOf(n - 1)].path).match(/^0\d*/);
-    d = root; if (rs.length) { const h = rs.find(([, [a, b]]) => n >= a && n <= b), [a, b] = rs.at(-1)[1], u = Math.max(1, b - a + 1), z = Math.floor((n - 1) / u) * u + 1; d = h ? h[0] : `${root}/${z}~${z + u - 1}화`; }
+    d = root; if (rs.length) { const h = rs.find(([, [a, b]]) => n >= a && n <= b), [a, b] = rs.at(-1)[1], u = Math.max(1, b - a + 1), z = Math.floor((n - 1) / u) * u + 1; d = h ? h[0] : `${root}/${z}-${z + u - 1}화`; }
     const r = await ask({ title: '새 회차', text: d.split('/').slice(2).join(' > '), fields: [{ label: '제목', value: (zero ? String(n).padStart(zero[0].length, '0') : n) + '화' }], ok: '만들기' }); if (!r) return; name = clean(r[0]);
   } else { const r = await ask({ title: { 등장인물: '등장인물 이름', 플롯: '새 플롯' }[sec] || '새 설정 자료', fields: [{ label: '이름' }], ok: '만들기' }); if (!r) return; name = clean(r[0]); }
   if (!name) throw new Error('이름을 적어 주세요'); const rec = await newFile(freePath(d, name, sec === '원고' ? '.txt' : '.md'), ''); for (let x = up(rec.path); x.split('/').length > 2; x = up(x)) openF.add(x); keepFold(); goDoc(rec); sync();

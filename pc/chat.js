@@ -24,7 +24,8 @@ const login = guard(async () => {
   await api.claudeLogin(); toast('브라우저에서 로그인을 마치면 자동으로 연결됩니다', 6000); clearInterval(pollT); let n = 0;
   pollT = setInterval(async () => { const s = await api.claudeStatus().catch(() => ({})); if (s.loggedIn || ++n > 60) { clearInterval(pollT); if (s.loggedIn) { C.ready = true; draw(); toast('클로드와 연결되었습니다'); } } }, 4000);
 });
-async function loadChat() { if (!work || C.loaded === work || C.busy) return; const w = work, c = await api.loadChat(w); if (w !== work) return; C.loaded = w; C.log = c.log || []; C.session = c.session || null; draw(); }
+async function seekBad() { try { const n = await api.badNames(); if (n !== C.bad) { C.bad = n; C.jump = true; draw(); } } catch {} }
+async function loadChat() { seekBad(); if (!work || C.loaded === work || C.busy) return; const w = work, c = await api.loadChat(w); if (w !== work) return; C.loaded = w; C.log = c.log || []; C.session = c.session || null; draw(); }
 const keep = () => C.loaded && api.saveChat(C.loaded, { session: C.session, log: C.log }).catch(() => {});
 
 const selOf = ed => ed.rel ? ed.ta.value.slice(ed.ta.selectionStart, ed.ta.selectionEnd) : '';
@@ -44,8 +45,45 @@ function put(t, swap) {
   e.ta.focus({ preventScroll: true }); if (!swap) e.ta.setSelectionRange(z, z);
   document.execCommand('insertText', false, t); toast('넣었습니다. Ctrl+Z로 되돌릴 수 있습니다', 2500);
 }
-function body(t, live) {
-  const out = []; t.split(/^```[^\n]*\n?/m).forEach((s, i, all) => {
+/* 앱 조작: 클로드가 적은 작업을 보여 주고, 작가가 실행을 눌러야만 처리한다 */
+const SEC4 = ['원고', '설정', '등장인물', '플롯'], THEME = { 밝게: 'light', 종이: 'sepia', 어둡게: 'dark' }, NUM = { '글자 크기': ['fontSize', 12, 32], '줄 간격': ['lineHeight', 1.4, 2.6], '본문 폭': ['width', 440, 1100] };
+const tail = r => String(r).split('/').pop(), JOB = {
+  '폴더 만들기': j => `폴더 만들기: ${j['폴더']}`, '문서 만들기': j => `문서 만들기: ${j['폴더']}/${j['이름']}`, '회차 만들기': j => `회차 만들기: ${j['폴더'] || '원고'}에 ${j['부터']}~${j['까지']}화`, '이름 바꾸기': j => `이름 바꾸기: ${tail(j['대상'])} → ${j['이름']}`, '옮기기': j => `옮기기: ${tail(j['대상'])} → ${j['폴더']}`,
+  '순서': j => `순서 바꾸기: ${j['폴더']} (${j['목록'].slice(0, 4).map(n => n.replace(/\/$|\.(txt|md)$/g, '')).join(', ')}${j['목록'].length > 4 ? ` 외 ${j['목록'].length - 4}개` : ''})`, '휴지통': j => `휴지통으로: ${j['대상']}`, '폴더 풀기': j => `폴더 풀기: ${j['대상']} (문서는 남음)`,
+  '작품 정보': j => `작품 정보: ${[j['제목'] && `제목 '${j['제목']}'`, j['설명'] !== undefined && '설명 바꾸기'].filter(Boolean).join(', ')}`, '열기': j => `열기: ${tail(j['대상'])}`, '화면': j => `화면: ${Object.entries(j).filter(([k]) => k !== '일').map(([k, v]) => `${k} ${v}`).join(', ')}` };
+function readJobs(s) { const l = JSON.parse(s); if (!Array.isArray(l) || !l.length) throw 0; return l.map(j => { const t = JOB[j['일']]?.(j); if (!t || t.includes('undefined')) throw 0; return [j, t]; }); }
+async function runJob(j, w, map) {
+  const l = await api.list(w), all = Object.values(l.docs).flat(), clean = p => String(p).replace(/^\/+|\/+$/g, '').replace(new RegExp(`^${RegExp.escape ? RegExp.escape(w) : w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/`), '');
+  const split = p => { p = clean(p); const i = p.indexOf('/'), s = i < 0 ? p : p.slice(0, i); if (!SEC4.includes(s)) throw new Error(`'${p}' 경로가 맞지 않습니다`); return [s, i < 0 ? '' : p.slice(i + 1)]; };
+  const now = p => { p = clean(p); for (const [a, b] of map) if (p === a || p.startsWith(a + '/')) { const [s, f] = split(p); if (!all.some(d => d.rel === `${w}/${p}`) && !l.folders[s].includes(f)) p = b + p.slice(a.length); } return p; };
+  const doc = p => { p = now(p); const d = all.find(d => d.rel === `${w}/${p}`) || all.find(d => d.rel.replace(/\.(txt|md)$/i, '') === `${w}/${p}`); return d?.rel; }, need = p => doc(p) || (() => { throw new Error(`'${p}' 문서를 찾지 못했습니다`); })();
+  const dir = (p, must = true) => { const [s, f] = split(now(p)); if (must && f && !l.folders[s].includes(f)) throw new Error(`'${p}' 폴더를 찾지 못했습니다`); return [s, f]; }, one = j['일'], moved = (a, b) => map.push([clean(a), b]);
+  if (one === '폴더 만들기') { const [s, f] = dir(j['폴더'], false); if (!f) throw new Error('폴더 이름이 없습니다'); if (!l.folders[s].includes(f)) { const up = f.split('/').slice(0, -1).join('/'); await api.createFolder(w, s, tail(f), up); } }
+  else if (one === '문서 만들기') { const [s, f] = dir(j['폴더']); await api.create(w, s, String(j['이름']).replace(/\.(txt|md)$/i, ''), f, String(j['내용'] || '')); }
+  else if (one === '회차 만들기') { const [s, f] = dir(j['폴더'] || '원고'); if (s !== '원고') throw new Error('회차는 원고에만 만들 수 있습니다'); await api.makeRanges(w, f, { from: +j['부터'], upto: +j['까지'], unit: +j['단위'] || 10, files: true }); }
+  else if (one === '이름 바꾸기') { const n = String(j['이름']).replace(/\.(txt|md)$/i, ''), d = doc(j['대상']); if (d) moved(j['대상'], (await api.rename(d, n)).slice(w.length + 1)); else { const [s, f] = dir(j['대상']); if (!f) throw new Error('이 폴더의 이름은 바꿀 수 없습니다'); moved(j['대상'], `${s}/${await api.renameFolder(w, s, f, n)}`); } }
+  else if (one === '옮기기') { const [s, f] = dir(j['폴더']), d = doc(j['대상']), from = split(now(j['대상'])); if (from[0] !== s) throw new Error('같은 분류 안에서만 옮길 수 있습니다'); if (d) moved(j['대상'], (await api.moveDoc(d, f)).slice(w.length + 1)); else { dir(j['대상']); if (!from[1]) throw new Error('이 폴더는 옮길 수 없습니다'); moved(j['대상'], `${s}/${await api.moveFolder(w, s, from[1], f)}`); } }
+  else if (one === '순서') { const [s, f] = dir(j['폴더']); await api.setOrder(w, s, f, j['목록'].map(String)); }
+  else if (one === '휴지통') { const d = need(j['대상']); for (const e of [L, R]) await e.closeTab(d); await api.trash(d); }
+  else if (one === '폴더 풀기') { const [s, f] = dir(j['대상']); if (!f) throw new Error('이 폴더는 풀 수 없습니다'); await api.removeFolder(w, s, f); }
+  else if (one === '작품 정보') { const i = (await api.home()).find(h => h.work === w); await api.setInfo(w, String(j['제목'] || i.title), String(j['설명'] ?? i.desc)); home = await api.home(); drawWorks(); }
+  else if (one === '열기') await pane().open(need(j['대상']));
+  else if (one === '화면') { const p = {}; if (THEME[j['바탕']]) p.theme = THEME[j['바탕']]; for (const [k, [c, a, z]] of Object.entries(NUM)) if (Number.isFinite(+j[k]) && j[k] !== undefined) p[c] = Math.min(z, Math.max(a, +j[k])); if (!Object.keys(p).length) throw new Error('바꿀 화면 설정이 없습니다'); setc(p); }
+}
+function jobCard(s, m, i, live) {
+  const k = el('div', { className: 'blk job' }), done = m.jobs?.[i]; let l = null; if (!live) try { l = readJobs(s); } catch {}
+  if (!l) { k.append(el('p', { textContent: live ? '할 일을 적는 중' : '작업 내용을 읽지 못했습니다. 클로드에게 다시 적어 달라고 해 주세요' })); return k; }
+  k.append(el('ul', {}, ...l.map(([j, t], n) => el('li', { className: (j['일'] === '휴지통' ? 'del ' : '') + (done && n < done.n ? 'ok' : ''), textContent: t }))));
+  if (done) k.append(el('p', { textContent: done.err ? `${done.n}개를 하고 멈췄습니다. ${done.err}` : '모두 했습니다' }));
+  if (!done || done.err) k.append(el('div', { className: 'row' }, el('button', { type: 'button', className: 'primary', textContent: done ? '이어서 실행' : `실행 (${l.length}개)`, onclick: guard(async e => {
+    if (C.busy) throw new Error('답변이 끝난 뒤 눌러 주세요'); const w = C.loaded; if (w !== work) return; e.target.disabled = true; const map = done?.map || []; let n = done?.n || 0, err = ''; for (const x of [L, R]) if (x.rel && x.dirty) api.push(x.rel, x.ta.value);
+    try { for (; n < l.length; n++) await runJob(l[n][0], w, map); } catch (x) { err = x.message; }
+    (m.jobs ||= {})[i] = { n, err, map }; C.told = `${n}/${l.length}개 완료${err ? `, 멈춘 작업: ${l[n][1]} (${err})` : ''}`; keep(); if (w === work) await refresh(); draw(); if (!err) toast(`${n}개를 했습니다`);
+  }) }))); return k;
+}
+function body(t, live, msg) {
+  const out = [], tags = [...t.matchAll(/^```([^\n]*)\n?/gm)].map(x => x[1].trim()); t.split(/^```[^\n]*\n?/m).forEach((s, i, all) => {
+    if (i % 2 && tags[i - 1] === '작업' && msg) return out.push(jobCard(s, msg, i, live && i === all.length - 1));
     if (i % 2) { s = s.replace(/\n$/, ''); const k = el('div', { className: 'blk' }, el('pre', { textContent: s })); if (!live || i < all.length - 1) k.append(acts(s)); out.push(k); return; }
     let para = []; const flush = () => { const x = para.join('\n').trim(); if (x) out.push(inline(el('p'), x)); para = []; };
     for (const l of s.split('\n')) {
@@ -64,11 +102,12 @@ function draw() {
   const show = C.known && !C.ready ? [] : C.log;
   for (const m of show) {
     if (m.me !== undefined) { const d = el('div', { className: 'me' }, m.me); if (m.ctx) d.append(el('small', { textContent: m.ctx })); k.push(d); continue; }
-    const live = C.busy === m, d = el('div', { className: 'ai' }, ...body(m.ai, live)); if (live) d.append(el('p', { className: 'now', textContent: m.now || '생각하는 중' }));
+    const live = C.busy === m, d = el('div', { className: 'ai' }, ...body(m.ai, live, m)); if (live) d.append(el('p', { className: 'now', textContent: m.now || '생각하는 중' }));
     if (!live && m.files?.length) d.append(el('div', { className: 'files' }, ...m.files.map(r => el('button', { textContent: r.split('/')[1] + ' / ' + nameOf(r), onclick: guard(() => pane().open(r)) }))));
     if (m.err) d.append(el('p', { className: 'err', textContent: m.err })); if (m.auth) d.append(el('button', { className: 'primary', textContent: '클로드 로그인', onclick: login }));
     if (!live && m.ai && !m.ai.includes('```')) d.append(acts(m.ai)); k.push(d);
   }
+  if (C.bad && C.ready) k.push(el('div', { className: 'blk job' }, el('p', { textContent: `이름에 물결표가 든 폴더와 문서 ${C.bad}개를 클로드가 읽지 못합니다. 1~10화를 1-10화처럼 바꾸면 읽을 수 있습니다. 순서와 이전 버전은 그대로 따라갑니다.` }), el('div', { className: 'row' }, el('button', { type: 'button', id: 'fixBtn', className: 'primary', textContent: '이름 한꺼번에 바꾸기', onclick: guard(async e => { if (C.busy) throw new Error('답변이 끝난 뒤 눌러 주세요'); e.target.disabled = true; for (const x of [L, R]) if (x.rel && x.dirty) api.push(x.rel, x.ta.value); const r = await api.fixNames(); C.bad = await api.badNames(); C.told = '이름에 물결표가 든 폴더와 문서를 모두 붙임표로 바꿨다(예: 1~10화는 1-10화). 이제 읽을 수 있다. 경로는 _목차.md를 다시 보고 확인할 것'; await refresh(); draw(); toast(r.left.length ? `${r.done}개를 바꿨습니다. 못 바꾼 것: ${r.left.join(', ')}` : `${r.done}개를 바꿨습니다. 클로드에게 다시 부탁해 보세요`, r.left.length ? 12000 : 5000); }) }))));
   clog.replaceChildren(...k); if (end || C.jump) clog.scrollTop = clog.scrollHeight; C.jump = false;
   $('#csend').textContent = C.busy ? '멈추기' : '보내기'; $('#csend').disabled = !C.busy && !C.ready;
 }
@@ -76,7 +115,7 @@ let drawT; const soon = () => { drawT ||= setTimeout(() => { drawT = null; draw(
 const ask_ = guard(async (q, perm = $('#cperm').value) => {
   q = q.trim(); if (!q || C.busy || !C.ready || !work) return; await loadChat();
   const e = target(), s = selOf(e).trim(); if (e.rel && e.dirty) api.push(e.rel, e.ta.value);
-  const info = [`작품 폴더: ${work}`, e.rel && `지금 연 문서: ${e.rel}`, R.rel && e !== R && `나란히 연 문서: ${R.rel}`].filter(Boolean).join('\n');
+  const info = [`작품 폴더: ${work}`, '앱 조작(이름 바꾸기, 옮기기, 폴더와 문서 만들기, 순서, 휴지통, 열기, 화면): 작업 블록으로 가능', e.rel && `지금 연 문서: ${e.rel}`, R.rel && e !== R && `나란히 연 문서: ${R.rel}`].filter(Boolean).join('\n') + (C.told ? `\n바로 앞에서 작가가 실행한 앱 작업: ${C.told}` : ''); C.told = '';
   C.log.push({ me: q, ctx: $('#cctx').textContent.replace('함께 보냄: ', '') }); const m = { ai: '' }; C.log.push(m); C.busy = m; C.jump = true; cin.value = ''; draw();
   try { await api.claudeAsk({ prompt: `[앱이 붙인 정보]\n${info}${s ? `\n\n[작가가 선택한 글]\n${s}` : ''}\n\n[작가의 부탁]\n${q}`, session: C.session, work, edit: perm, model: $('#cmodel').value }); }
   catch (x) { m.err = x.message; C.busy = null; draw(); }

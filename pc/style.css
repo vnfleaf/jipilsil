@@ -134,6 +134,9 @@ button,.card,.doc,.fold,select,input{transition:background-color .13s,border-col
 .to-a{box-shadow:inset 0 2px var(--accent)!important}.to-b{box-shadow:inset 0 -2px var(--accent)!important}.fold.drag{opacity:.4}#upBtn{display:flex;gap:6px;align-items:center;padding:8px 14px;border:1px solid var(--accent);color:var(--accent)}
 .qr{width:min(330px,70vh);margin:14px auto}.qr svg{display:block;width:100%;border-radius:10px}
 
+#clog>*{flex-shrink:0}.job>p:first-child{padding-top:8px}
+.job ul{margin:0;padding:10px 14px 4px 30px;font-size:13.5px;line-height:1.7;overflow-wrap:anywhere;max-height:300px;overflow:auto}.job li.ok{color:var(--dim);list-style:'✓ '}.job li.del{color:var(--accent)}.job p{margin:4px 14px 8px;font-size:13px;color:var(--dim)}.job .row{padding:6px 10px 10px;display:flex;justify-content:flex-end}
+
 /* 브라우저에서 쓸 때 */
 #gate{position:fixed;inset:0;z-index:90;background:var(--side,#1c1f1e);color:var(--ink,#d3d8d4);display:grid;place-items:center;overflow:auto;padding:24px}#gate[hidden]{display:none}
 .gin{width:min(400px,100%)}.gin img{border-radius:14px}.gin h1{font-size:25px;margin:16px 0 8px}.gin p{line-height:1.65;color:var(--dim);margin:0 0 18px}.gin label{display:block;font-size:14px;margin-bottom:14px}.gin input[type=text]{display:block;width:100%;height:46px;margin-top:6px;padding:0 13px;font-size:16px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink)}.gin input[inputmode]{font-size:21px;letter-spacing:.06em;font-variant-numeric:tabular-nums}
