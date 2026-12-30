@@ -333,8 +333,8 @@ const otherWork = guard(async (b, ed) => {
 
 /* ---------- 구글 로그인과 동기화 ---------- */
 let g = {}, gBusy = false;
-const gText = () => !g.on ? '' : g.state === 'busy' ? `드라이브와 맞추는 중${g.total ? ` ${g.done}/${g.total}` : ''}` : g.state === 'login' ? '구글 로그인이 필요합니다' : g.state === 'error' ? g.error : g.at ? '드라이브와 맞춤 ' + new Date(g.at).toLocaleTimeString('ko-KR', { hour12: false, hour: '2-digit', minute: '2-digit' }) : '드라이브 연결됨';
-function drawG() { const c = $('#cloud'); c.textContent = gText(); c.classList.toggle('bad', g.state === 'login' || g.state === 'error'); c.title = g.error || g.email || ''; const b = $('#driveBtn'); if (b) b.lastChild.textContent = g.on ? (g.state === 'login' ? '다시 로그인' : g.state === 'busy' ? '맞추는 중' : '동기화됨') : '구글 로그인'; if ($('#gbox').open) drawGbox(); }
+const gText = () => !g.on ? '' : g.state === 'busy' && (g.total || !g.at) ? `드라이브와 맞추는 중${g.total ? ` ${g.done}/${g.total}` : ''}` : g.state === 'login' ? '구글 로그인이 필요합니다' : g.state === 'error' ? g.error : g.at ? '드라이브와 맞춤 ' + new Date(g.at).toLocaleTimeString('ko-KR', { hour12: false, hour: '2-digit', minute: '2-digit' }) : '드라이브 연결됨';
+function drawG() { const c = $('#cloud'); c.textContent = gText(); c.classList.toggle('bad', g.state === 'login' || g.state === 'error'); c.title = g.error || g.email || ''; const b = $('#driveBtn'); if (b) b.lastChild.textContent = g.on ? (g.state === 'login' ? '다시 로그인' : g.state === 'busy' && (g.total || !g.at) ? '맞추는 중' : '동기화됨') : '구글 로그인'; if ($('#gbox').open) drawGbox(); }
 api.on('g-status', s => { g = { ...g, done: undefined, total: undefined, error: undefined, ...s }; drawG(); });
 api.on('g-first', guard(async () => { if (work) { await refresh(); if (!$('#home').hidden) await goHome(); } else { home = await api.home(); await goHome(); } }));
 api.on('g-cfg', o => { Object.assign(cfg, o); look(); if (!$('#home').hidden) drawHome(); });
@@ -439,7 +439,7 @@ document.addEventListener('selectionchange', () => status());
 function look() {
   const dark = cfg.theme === 'dark', s = document.documentElement.style; document.documentElement.dataset.theme = cfg.theme;
   s.setProperty('--mfont', fontCss(cfg.font)); s.setProperty('--fs', cfg.fontSize + 'px'); s.setProperty('--lh', cfg.lineHeight); s.setProperty('--mw', cfg.width + 'px');
-  document.documentElement.toggleAttribute('data-still', cfg.motion === false); $('#right').hidden = !cfg.split; $('main').classList.toggle('two', !!cfg.split); $('main').classList.toggle('swapped', !!(cfg.split && cfg.swap)); $('#splitBtn').classList.toggle('on', !!cfg.split); $('#darkBtn').replaceChildren(icon(dark ? 'sun' : 'moon'), dark ? '밝게' : '어둡게');
+  document.documentElement.toggleAttribute('data-still', cfg.motion === false); $('#right').hidden = $('#mid').hidden = !cfg.split; $('main').style.setProperty('--sp', cfg.ratio || .5); $('main').classList.toggle('two', !!cfg.split); $('main').classList.toggle('swapped', !!(cfg.split && cfg.swap)); $('#splitBtn').classList.toggle('on', !!cfg.split); $('#darkBtn').replaceChildren(icon(dark ? 'sun' : 'moon'), dark ? '밝게' : '어둡게');
   for (const e of [L, R]) { e.unhit(); e.fn.firstChild.textContent = fontName(cfg.font); e.sz.textContent = cfg.fontSize; } if (K.ed) requestAnimationFrame(marks); status();
 }
 const setc = p => { Object.assign(cfg, p); api.cfg(p); look(); };
@@ -489,6 +489,17 @@ function swap() {
   a.forEach((n, i) => anim(n, [{ transform: `translateX(${x[i] - n.getBoundingClientRect().left}px)` }, { transform: 'none' }], 220)); active.ta.focus({ preventScroll: true });
 }
 function split(on) { if (!on) { R.clear(); active = L; } setc(on ? { split: true } : { split: false, swap: false }); if (on) { anim($('#right'), [{ opacity: 0, transform: 'translateX(24px)' }, { opacity: 1, transform: 'none' }]); R.activate(); if (!R.rel && L.rel) R.open(L.rel).catch(() => {}); } act(); drawCurrent(); remember(); }
+// 가운데 선을 밀어 나란히 보기 비율을 바꾼다. 비율은 화면 왼쪽 칸이 차지하는 몫
+{
+  const m = $('#mid'), box = () => { const [a, b] = [$('#left'), $('#right')].map(n => n.getBoundingClientRect()); return [Math.min(a.left, b.left), a.width + b.width]; }, fit = (r, w) => { const min = Math.min(.45, 260 / w); return Math.round(Math.min(1 - min, Math.max(min, r)) * 1000) / 1000; };
+  const show = r => { cfg.ratio = r; $('main').style.setProperty('--sp', r); m.setAttribute('aria-valuenow', Math.round(r * 100)); }, end = () => { for (const e of [L, R]) e.unhit(); setc({ ratio: cfg.ratio }); };
+  m.onpointerdown = e => {
+    if (e.button) return; e.preventDefault(); const [x, w] = box(), off = e.clientX - m.getBoundingClientRect().left; let to = null; m.setPointerCapture(e.pointerId); m.classList.add('on'); document.body.classList.add('sizing');
+    m.onpointermove = v => { const first = to === null; to = fit((v.clientX - off - x) / w, w); if (first) requestAnimationFrame(function step() { show(to); if (m.onpointermove) requestAnimationFrame(step); }); };
+    m.onlostpointercapture = () => { m.onpointermove = m.onlostpointercapture = null; m.classList.remove('on'); document.body.classList.remove('sizing'); if (to !== null) { show(to); end(); } };
+  };
+  m.ondblclick = () => { show(.5); end(); }; m.onkeydown = e => { const d = { ArrowLeft: -.02, ArrowRight: .02 }[e.key]; if (d) { e.preventDefault(); show(fit((cfg.ratio || .5) + d, box()[1])); end(); } };
+}
 function right() { if (!cfg.split) { setc({ split: true }); act(); } const e = cfg.swap ? L : R; e.activate(); return e; }
 $('#tabs').onclick = e => { const b = e.target.closest('button'); if (b && work) { tab = b.dataset.tab; clearQ(); openSide('list'); drawSide(); remember(); } };
 $('#workBtn').onclick = guard(async () => { if (!document.body.classList.contains('athome')) home = await api.home(); const fav = new Set(cfg.fav || []); pop($('#workBtn'), [...(work ? [item('작품 제목과 설명', () => infoBox(home.find(h => h.work === work))), el('hr')] : []), ...[...home].sort((a, b) => fav.has(b.work) - fav.has(a.work) || b.at - a.at).map(h => item((h.work === work ? '✓ ' : fav.has(h.work) ? '★ ' : '') + h.title, guard(() => h.work === work ? leaveHome() : openWork(h.work)))), el('hr'), item('새 작품', () => infoBox(null))]); });
