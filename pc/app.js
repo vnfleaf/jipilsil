@@ -37,6 +37,34 @@ addEventListener('mousedown', e => { const p = $('#pop'); if (!p.hidden && !p.co
 const still = () => cfg?.motion === false || matchMedia('(prefers-reduced-motion: reduce)').matches;
 const anim = (n, frames, ms = 170) => { if (!n || still()) return Promise.resolve(); if (frames.some(f => 'height' in f || 'width' in f)) n.style.overflow = 'hidden'; return n.animate(frames, { duration: ms, easing: 'cubic-bezier(.2,.7,.3,1)' }).finished.catch(() => {}).then(() => { n.style.overflow = ''; }); };
 
+// 탭과 작품 카드를 끌어서 자리를 바꾼다. 끄는 동안 바로 자리를 비켜 주고, Esc를 누르면 되돌린다
+function sortable(box, sel, done) {
+  const all = () => [...box.querySelectorAll(sel)];
+  box.onpointerdown = e => {
+    const n = e.button ? null : e.target.closest(sel); if (!n || e.pointerType === 'touch' || e.target.closest('.c2') || all().length < 2) return; const x0 = e.clientX, y0 = e.clientY, from = all(), r0 = n.getBoundingClientRect(); let g = null, wait = 0, x = x0, y = y0, raf;
+    const place = () => {
+      const t = document.elementFromPoint(x, y)?.closest(sel); if (Date.now() < wait || !t || t === n || !box.contains(t)) return; const l = all(), was = l.map(k => k.getBoundingClientRect()); l.indexOf(t) > l.indexOf(n) ? t.after(n) : t.before(n); wait = Date.now() + 170;
+      if (!still()) l.forEach((k, i) => { const b = k.getBoundingClientRect(), dx = was[i].left - b.left, dy = was[i].top - b.top; if (dx || dy) k.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: 160, easing: 'cubic-bezier(.2,.7,.3,1)' }); });
+    };
+    // 가장자리로 끌고 가면 따라 넘어간다
+    const step = () => { const b = box.getBoundingClientRect(), h = $('#home'), v = h.getBoundingClientRect(); if (box.scrollWidth > box.clientWidth) box.scrollLeft += x < b.left + 30 ? -8 : x > b.right - 30 ? 8 : 0; if (h.contains(box)) h.scrollTop += y < v.top + 40 ? -10 : y > v.bottom - 40 ? 10 : 0; place(); raf = requestAnimationFrame(step); };
+    const move = v => {
+      x = v.clientX; y = v.clientY; if (!g) { if (Math.hypot(x - x0, y - y0) < 6) return; $('#pop').hidden = true; g = n.cloneNode(true); g.classList.add('ghost'); g.setAttribute('aria-hidden', 'true'); Object.assign(g.style, { left: r0.left + 'px', top: r0.top + 'px', width: r0.width + 'px', height: r0.height + 'px' }); document.body.append(g); n.classList.add('moving'); document.body.classList.add('dragging'); raf = requestAnimationFrame(step); }
+      g.style.transform = `translate(${x - x0}px,${y - y0}px)`;
+    };
+    const end = ok => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', off); removeEventListener('blur', off); removeEventListener('keydown', key, true); if (!g) return; cancelAnimationFrame(raf); g.remove(); n.classList.remove('moving'); document.body.classList.remove('dragging');
+      const mute = c => { c.stopPropagation(); c.preventDefault(); }; addEventListener('click', mute, { capture: true, once: true }); setTimeout(() => removeEventListener('click', mute, true)); // 끌고 놓은 것을 누른 것으로 보지 않는다
+      const to = all(); if (!ok) { if (n.isConnected) box.prepend(...from); } else if (n.isConnected && to.some((k, i) => k !== from[i])) done(to.map(k => k.dataset.w));
+    };
+    const up = () => end(true), off = () => end(false), key = k => { if (k.key === 'Escape' && g) { k.preventDefault(); k.stopPropagation(); end(false); } };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', off); addEventListener('blur', off); addEventListener('keydown', key, true);
+  };
+  box.ondragstart = e => { if (e.target.closest?.(sel)) e.preventDefault(); };
+}
+const nudge = (l, x, d) => { const a = [...l], i = a.indexOf(x), j = i + d; if (i < 0 || j < 0 || j >= a.length) return null; [a[i], a[j]] = [a[j], a[i]]; return a; };
+const nudgeItems = (l, x, go, names) => [-1, 1].map((d, i) => [nudge(l, x, d), names[i]]).filter(([a]) => a).map(([a, n]) => item(n, () => go(a)));
+
 /* 여러 칸을 한 번에 묻는 창 */
 function form({ title, text = '', ok, fields }) {
   const d = $('#form'), box = d.querySelector('.fs'), get = {}; d.querySelector('h2').textContent = title; d.querySelector('p').textContent = text; d.querySelector('p').hidden = !text; d.querySelector('.ok').textContent = ok;
@@ -104,6 +132,7 @@ class Editor {
   drawTabs(born) {
     this.strip.hidden = this.tabs.length < 2; if (this.strip.hidden) return;
     this.strip.replaceChildren(...this.tabs.map(r => tab_(nameOf(r), r.split('/').slice(0, -1).join('/'), r === this.rel, guard(() => this.open(r)), () => this.closeTab(r))));
+    [...this.strip.children].forEach((t, i) => { t.dataset.w = this.tabs[i]; }); sortable(this.strip, '.tab', l => { this.tabs = l; this.drawTabs(); remember(); });
     this.strip.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   async closeTab(rel) {
@@ -371,7 +400,8 @@ function leaveHome() { document.body.classList.remove('athome'); $('#home').hidd
 // 열어 둔 작품 탭
 function drawWorks() {
   const live = new Set(home.map(h => h.work)); cfg.open = (cfg.open || []).filter(w => live.has(w)); if (work && !cfg.open.includes(work)) cfg.open.push(work); const at = !$('#home').hidden, had = new Set([...document.querySelectorAll('#works .tab')].map(t => t.dataset.w));
-  $('#works').replaceChildren(...cfg.open.map(w => { const t = tab_(titleOf(w), titleOf(w), w === work && !at, guard(() => w === work ? (at && (leaveHome(), refresh())) : openWork(w)), () => closeWork(w), b => pop(b, [item('작품 제목과 설명', () => infoBox(home.find(h => h.work === w))), ...(api.web ? [] : [item('탐색기에서 보기', guard(() => api.reveal(w)))]), el('hr'), item('탭 닫기', guard(() => closeWork(w)))])); t.dataset.w = w; return t; }));
+  $('#works').replaceChildren(...cfg.open.map(w => { const t = tab_(titleOf(w), titleOf(w), w === work && !at, guard(() => w === work ? (at && (leaveHome(), refresh())) : openWork(w)), () => closeWork(w), b => pop(b, [item('작품 제목과 설명', () => infoBox(home.find(h => h.work === w))), ...(api.web ? [] : [item('탐색기에서 보기', guard(() => api.reveal(w)))]), el('hr'), ...nudgeItems(cfg.open, w, l => { cfg.open = l; drawWorks(); }, ['왼쪽으로 옮기기', '오른쪽으로 옮기기']), item('탭 닫기', guard(() => closeWork(w)))])); t.dataset.w = w; return t; }));
+  const put = l => { cfg.open = l; drawWorks(); }; sortable($('#works'), '.tab', put);
   if (had.size) for (const t of document.querySelectorAll('#works .tab')) if (!had.has(t.dataset.w)) anim(t, [{ width: 0, opacity: 0 }, { width: t.offsetWidth + 'px', opacity: 1 }]);
   $('#works .on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); api.cfg({ open: cfg.open });
 }
@@ -381,20 +411,23 @@ async function closeWork(w) {
 }
 const titleOf = w => home.find(h => h.work === w)?.title || w || '작품 고르기';
 function drawHome() {
-  const fav = new Set(cfg.fav || []), only = cfg.onlyFav, q = hq.toLowerCase(), sort = cfg.sort || 'at';
-  const l = home.filter(h => (!only || fav.has(h.work)) && (!q || (h.title + '\n' + h.desc).toLowerCase().includes(q))).sort((a, b) => sort === 'at' ? b.at - a.at : sort === 'chars' ? b.chars - a.chars : a.title.localeCompare(b.title, 'ko', { numeric: true }));
+  const fav = new Set(cfg.fav || []), only = cfg.onlyFav, q = hq.toLowerCase(), sort = cfg.sort || 'at', mine = new Map((cfg.workOrder || []).map((w, i) => [w, i])), rank = h => mine.get(h.work) ?? -1; // 아직 자리를 정하지 않은 새 작품은 맨 앞
+  const l = home.filter(h => (!only || fav.has(h.work)) && (!q || (h.title + '\n' + h.desc).toLowerCase().includes(q))).sort(by);
+  function by(a, b) { return sort === 'mine' ? rank(a) - rank(b) || b.at - a.at : sort === 'at' ? b.at - a.at : sort === 'chars' ? b.chars - a.chars : a.title.localeCompare(b.title, 'ko', { numeric: true }); }
+  // 보이는 것만 옮겨도(즐겨찾기, 찾기) 나머지 작품의 자리는 그대로 둔다
+  const setMine = vis => { const s = new Set(vis), full = [...home].sort(by).map(h => h.work); let i = 0; cfg.workOrder = full.map(w => s.has(w) ? vis[i++] : w); const first = sort !== 'mine'; cfg.sort = 'mine'; api.cfg({ sort: 'mine', workOrder: cfg.workOrder }); drawHome(); if (first) toast('정렬을 내 순서로 바꿨습니다'); };
   const cards = l.map(h => {
     const f = fav.has(h.work), s = btn('star', f ? '즐겨찾기 빼기' : '즐겨찾기', () => { cfg.fav = f ? cfg.fav.filter(x => x !== h.work) : [...(cfg.fav || []), h.work]; api.cfg({ fav: cfg.fav }); drawHome(); }); if (f) s.className = 'fav'; s.setAttribute('aria-pressed', f);
-    const m = btn('more', '작품 메뉴', () => pop(m, [item('제목과 설명 고치기', () => infoBox(h)), ...(api.web ? [] : [item('탐색기에서 보기', guard(() => api.reveal(h.work)))]), el('hr'), item('휴지통으로 옮기기', guard(async () => { if (!await ask({ title: `'${h.title}' 작품을 휴지통으로 옮길까요?`, text: '원고 폴더의 _휴지통 안에 통째로 남아 있습니다.', ok: '옮기기' })) return; if (h.work === work) { L.clear(); R.clear(); work = null; docs = {}; } else for (const e of [L, R]) if (e.rel?.startsWith(h.work + '/')) e.clear(); await api.trashWork(h.work); await goHome(); }))]));
-    return el('div', { className: 'card' }, el('button', { className: 'in', onclick: guard(() => h.work === work ? (leaveHome(), refresh()) : openWork(h.work)) }, el('h3', { textContent: h.title }), el('p', { textContent: h.desc || '설명이 없습니다' }), el('small', {}, el('span', { textContent: `${h.count}개 문서, ${fmt(h.chars)}자` }), el('span', { textContent: ago(h.at) }))), el('div', { className: 'c2' }, s, m));
+    const m = btn('more', '작품 메뉴', () => pop(m, [item('제목과 설명 고치기', () => infoBox(h)), ...nudgeItems(l.map(x => x.work), h.work, setMine, ['앞으로 옮기기', '뒤로 옮기기']), ...(api.web ? [] : [item('탐색기에서 보기', guard(() => api.reveal(h.work)))]), el('hr'), item('휴지통으로 옮기기', guard(async () => { if (!await ask({ title: `'${h.title}' 작품을 휴지통으로 옮길까요?`, text: '원고 폴더의 _휴지통 안에 통째로 남아 있습니다.', ok: '옮기기' })) return; if (h.work === work) { L.clear(); R.clear(); work = null; docs = {}; } else for (const e of [L, R]) if (e.rel?.startsWith(h.work + '/')) e.clear(); await api.trashWork(h.work); await goHome(); }))]));
+    const cd = el('div', { className: 'card' }, el('button', { className: 'in', onclick: guard(() => h.work === work ? (leaveHome(), refresh()) : openWork(h.work)) }, el('h3', { textContent: h.title }), el('p', { textContent: h.desc || '설명이 없습니다' }), el('small', {}, el('span', { textContent: `${h.count}개 문서, ${fmt(h.chars)}자` }), el('span', { textContent: ago(h.at) }))), el('div', { className: 'c2' }, s, m)); cd.dataset.w = h.work; return cd;
   });
   const old = $('#hq'), foc = document.activeElement === old, s = el('input', { id: 'hq', type: 'text', placeholder: '작품 찾기', value: hq, spellcheck: false }); s.oninput = e => { hq = s.value; if (!e.isComposing) drawHome(); }; s.addEventListener('compositionend', () => { hq = s.value; drawHome(); });
-  const so = el('select'); so.setAttribute('aria-label', '정렬'); so.append(...[['at', '최근 편집순'], ['name', '제목순'], ['chars', '분량순']].map(([v, n]) => el('option', { value: v, textContent: n }))); so.value = sort; so.onchange = () => { cfg.sort = so.value; api.cfg({ sort: so.value }); drawHome(); };
+  const so = el('select'); so.setAttribute('aria-label', '정렬'); so.append(...[['mine', '내 순서'], ['at', '최근 편집순'], ['name', '제목순'], ['chars', '분량순']].map(([v, n]) => el('option', { value: v, textContent: n }))); so.value = sort; so.onchange = () => { cfg.sort = so.value; api.cfg({ sort: so.value }); drawHome(); };
   const t = (n, v) => el('button', { textContent: n, className: !!only === v ? 'on' : '', onclick: () => { cfg.onlyFav = v; api.cfg({ onlyFav: v }); drawHome(); } }), nw = btn('plus', '새 작품', () => infoBox(null), '새 작품'); nw.className = 'primary'; nw.id = 'newWork'; nw.style.cssText = 'display:flex;gap:6px;align-items:center;padding:8px 16px';
   $('#home').replaceChildren(el('div', { className: 'top' }, el('h1', { textContent: '내 작품' }), Object.assign(btn('cloud', '구글 드라이브 동기화', gBox, ' '), { id: 'driveBtn' }), ...(upd.next ? [upBtn()] : []), nw), el('div', { className: 'bar2' }, el('div', { className: 'pick' }, t(`모든 작품 (${home.length})`, false), t(`즐겨찾기 (${home.filter(h => fav.has(h.work)).length})`, true)), el('span', { className: 'gap' }), s, so),
     el('div', { className: 'cards' }, ...(cards.length ? cards : [el('p', { className: 'none', textContent: !home.length ? '첫 작품을 만들어 보세요' : only && !q ? '별을 누른 작품이 여기에 모입니다' : '맞는 작품이 없습니다' })])),
     api.web ? el('p', { className: 'where' }, api.mine ? '브라우저에서 쓰는 중입니다. 원고는 드라이브로 자동으로 올라갑니다' : '이 PC에는 원고를 남기지 않습니다. 다 쓰면 연결을 끊어 주세요', el('button', { textContent: '이 PC 연결 끊기', onclick: gOut })) : el('p', { className: 'where' }, `원고 폴더: ${root}`, el('button', { textContent: '열기', onclick: guard(() => api.reveal()) }), el('button', { textContent: '바꾸기', onclick: guard(async () => { if (await api.pickRoot()) { L.clear(); R.clear(); work = null; await boot(); } }) })));
-  drawG(); if (foc) { const n = $('#hq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }
+  sortable($('#home .cards'), '.card', setMine); drawG(); if (foc) { const n = $('#hq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }
 }
 // 작품 제목과 설명을 적는 칸. 있는 작품은 쓰는 대로 저장된다
 function infoBox(h) {
@@ -538,7 +571,7 @@ api.on('external', (rel, ...a) => eds(rel).forEach(e => { if (e.composing) e.lat
 api.on('moved', (from, to) => {
   const m = r => r === from ? to : r?.startsWith(from + '/') ? to + r.slice(from.length) : r, keys = o => o && Object.fromEntries(Object.entries(o).map(([k, v]) => [m(k), v]));
   for (const e of [L, R]) { const n = m(e.rel); e.tabs = e.tabs.map(m); if (n === e.rel) e.drawTabs(); else { e.rel = n; if (K.ed === e) K.rel = n; if (document.activeElement !== e.title) e.title.value = nameOf(n); e.drawTabs(); } }
-  cfg.pos = keys(cfg.pos); cfg.fold = keys(cfg.fold); cfg.lastIn = keys(cfg.lastIn); for (const l of Object.values(cfg.lastIn || {})) { l.left = m(l.left); l.right = m(l.right); l.tabsL = l.tabsL?.map(m); l.tabsR = l.tabsR?.map(m); l.work = m(l.work); } cfg.fav = cfg.fav?.map(m); cfg.open = cfg.open?.map(m); api.cfg({ open: cfg.open }); if (C.loaded === from) C.loaded = to; if (work === from) work = to; api.cfg({ fold: cfg.fold, fav: cfg.fav }); remember();
+  cfg.pos = keys(cfg.pos); cfg.fold = keys(cfg.fold); cfg.lastIn = keys(cfg.lastIn); for (const l of Object.values(cfg.lastIn || {})) { l.left = m(l.left); l.right = m(l.right); l.tabsL = l.tabsL?.map(m); l.tabsR = l.tabsR?.map(m); l.work = m(l.work); } cfg.fav = cfg.fav?.map(m); cfg.workOrder = cfg.workOrder?.map(m); cfg.open = cfg.open?.map(m); api.cfg({ open: cfg.open }); if (C.loaded === from) C.loaded = to; if (work === from) work = to; api.cfg({ fold: cfg.fold, fav: cfg.fav, ...(cfg.workOrder ? { workOrder: cfg.workOrder } : {}) }); remember();
 });
 let listT; api.on('list', () => { clearTimeout(listT); listT = setTimeout(guard(async () => { if (!$('#home').hidden) { if (!document.querySelector('dialog[open]')) { home = await api.home(); drawHome(); } } else { await refresh(); if (query) runQ(); } }), 250); });
 api.on('closing', () => { for (const e of [L, R]) if (e.rel && e.dirty) api.push(e.rel, e.ta.value); remNow(); api.done(); });
