@@ -27,7 +27,7 @@ function ask({ title, text = '', value, ok = '확인' }) {
 function pop(anchor, items) {
   const p = $('#pop'); if (!p.hidden && p.from === anchor) { p.hidden = true; return; }
   p.from = anchor; p.style.width = p.style.maxWidth = ''; p.replaceChildren(...items); p.hidden = false;
-  const r = anchor.getBoundingClientRect(); p.style.top = r.bottom + 4 + 'px';
+  const r = anchor.getBoundingClientRect(); const h = p.offsetHeight, max = innerHeight - h - 8; p.style.top = (r.bottom + 4 <= max ? r.bottom + 4 : r.top - 4 - h >= 8 ? r.top - 4 - h : Math.max(8, max)) + 'px'; // 아래가 모자라면 위로 연다
   p.style.left = Math.max(8, Math.min(r.left, innerWidth - p.offsetWidth - 8)) + 'px';
 }
 const item = (label, fn) => el('button', { textContent: label, onclick: () => { $('#pop').hidden = true; fn(); } });
@@ -167,7 +167,7 @@ const FORMS = {
   등장인물: [['등장인물 양식', '이름: \n나이: \n역할: \n외모: \n성격: \n말투: \n원하는 것: \n숨기는 것: \n주인공과의 관계: \n첫 등장 회차: \n\n메모:\n']],
   설정: [['장소 양식', '이름: \n위치: \n분위기: \n주인 또는 세력: \n여기서 일어난 일: \n\n메모:\n'], ['세력, 단체 양식', '이름: \n우두머리: \n목적: \n규모: \n다른 세력과의 관계: \n\n메모:\n'], ['능력, 물건 양식', '이름: \n효과: \n쓰는 조건: \n한계와 대가: \n가진 사람: \n\n메모:\n']],
   플롯: [['회차 구성 양식', '회차: \n시작 상황: \n주인공의 목표: \n사건: \n끝 장면: \n심을 떡밥: \n거둘 떡밥: \n\n메모:\n']] };
-const secs = () => tab === '문서' ? ['원고', '설정'] : [tab], up = f => f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '';
+const secs = () => tab === '문서' ? ['원고'] : ['설정', '등장인물', '플롯'], up = f => f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '';
 let query = '';
 function drawSide() {
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
@@ -178,8 +178,8 @@ function drawSide() {
     b.oncontextmenu = e => { e.preventDefault(); if (picked.size > 1 && picked.has(d.rel)) picksMenu(b); else docMenu(b, null, d.rel); }; return b;
   };
   for (const s of secs()) {
-    const list = docs[s] || [], fs = folders[s] || [], g = el('div', { className: 'grp' }, el('span', { textContent: s === '설정' ? '설정 자료' : s }), el('div', {}, ...(s === '원고' ? [el('button', { textContent: '새 회차', onclick: () => newDoc(s) })] : []), el('button', { textContent: '추가', onclick: e => addMenu(e.currentTarget, s, '') })));
-    dropZone(g, s, ''); out.push(g);
+    const list = docs[s] || [], fs = folders[s] || [], gk = `${work}/${s}`, shut = s !== '원고' && !!cfg.fold?.[gk], nm = s === '설정' ? '설정 자료' : s, g = el('div', { className: 'grp' + (s === '원고' ? '' : ' big' + (shut ? '' : ' open')) }, s === '원고' ? el('span', { textContent: nm }) : el('button', { className: 'gt', ariaExpanded: String(!shut), onclick: () => { cfg.fold ||= {}; if (shut) delete cfg.fold[gk]; else cfg.fold[gk] = true; api.cfg({ fold: cfg.fold }); drawSide(); [...document.querySelectorAll('#side .gt')].find(b => b.dataset.s === s)?.focus({ preventScroll: true }); } }, el('i'), el('span', { textContent: nm }), el('small', { textContent: list.length || '' })), el('div', {}, ...(s === '원고' ? [el('button', { textContent: '새 회차', onclick: () => newDoc(s) })] : []), el('button', { textContent: '추가', onclick: e => addMenu(e.currentTarget, s, '') })));
+    if (s !== '원고') g.firstChild.dataset.s = s; dropZone(g, s, ''); out.push(g); if (shut) continue;
     const kids = f => level(s, f).map(x => x.dir ? folder(x.rel) : doc(x.d));
     const folder = f => {
       const k = `${work}/${s}/${f}`, open = !cfg.fold?.[k], n = list.filter(d => d.folder === f || d.folder.startsWith(f + '/')).length;
@@ -268,7 +268,7 @@ async function refresh() { if (!work) return; const w = work, l = await api.list
 const newDoc = guard(async (s, folder, text) => {
   if (!work) return; let name; if (s === '원고' && folder === undefined) { const c = (pane().rel || L.rel || '').split('/'); folder = c[0] === work && c[1] === '원고' ? c.slice(2, -1).join('/') : ''; }
   if (s !== '원고') { name = await ask({ title: { 등장인물: '등장인물 이름', 플롯: '새 플롯', 설정: '새 설정 자료' }[s], value: '', ok: '만들기' }); if (!name) return; }
-  const rel = await api.create(work, s, name, folder || '', text || ''); tab = s === '원고' || s === '설정' ? '문서' : s; clearQ(); await refresh(); const e = pane(); await e.open(rel); if (text) { const i = text.indexOf(': \n') + 2; e.ta.setSelectionRange(i, i); } e.ta.focus();
+  const rel = await api.create(work, s, name, folder || '', text || ''); tab = s === '원고' ? '문서' : '설정'; clearQ(); await refresh(); const e = pane(); await e.open(rel); if (text) { const i = text.indexOf(': \n') + 2; e.ta.setSelectionRange(i, i); } e.ta.focus();
 });
 const newFolder = guard(async (s, parent) => { const n = await ask({ title: '새 폴더', value: '', ok: '만들기' }); if (n) { await api.createFolder(work, s, n, parent); await refresh(); } });
 function addMenu(b, s, f) {
@@ -324,7 +324,7 @@ const saveNote = guard(async (s, text) => {
   const n = await ask({ title: s === '설정' ? '설정 자료로 저장' : s + '에 저장', text: '이미 있는 이름을 고르면 그 문서 끝에 덧붙입니다.', value: '', ok: '저장' }); $('#ask input').removeAttribute('list');
   if (!n) return; const r = await api.addNote(work, s, n, text); await refresh(); toast(r.added ? `${nameOf(r.rel)} 문서 끝에 덧붙였습니다` : `${nameOf(r.rel)} 문서를 만들었습니다`);
 });
-api.on('clip', s => { const e = pane(), t = e.ta.value.slice(e.ta.selectionStart, e.ta.selectionEnd).trim(); if (s === 'claude') { openSide('claude'); if (cfg.noside) sideOpen(true); $('#cin').focus(); } else if (t) saveNote(s, t); });
+api.on('clip', s => { const e = pane(), t = e.ta.value.slice(e.ta.selectionStart, e.ta.selectionEnd).trim(); if (s === 'claude') { openClaude(true); $('#cin').focus(); } else if (t) saveNote(s, t); });
 const otherWork = guard(async (b, ed) => {
   const ws = await api.works(); pop(b, ws.map(w => el('button', { textContent: w, onclick: guard(async () => {
     const l = await api.list(w), items = []; for (const s of Object.keys(l.docs)) for (const d of l.docs[s]) items.push(item([s === '원고' ? '' : s, d.folder, d.name].filter(Boolean).join(' / '), guard(async () => { await ed.open(d.rel); })));
@@ -405,7 +405,7 @@ function infoBox(h) {
   d.showModal(); t.focus();
 }
 async function openWork(w, last) {
-  if (work && work !== w) remNow(); L.clear(); R.clear(); work = w; docs = {}; clearQ(); home = await api.home(); leaveHome(); tab = last?.tab || '문서'; await refresh();
+  if (work && work !== w) remNow(); L.clear(); R.clear(); work = w; docs = {}; clearQ(); home = await api.home(); leaveHome(); tab = !last?.tab || last.tab === '문서' ? '문서' : '설정'; await refresh();
   const l = last || cfg.lastIn?.[w] || {}, has = r => r && Object.values(docs).flat().some(d => d.rel === r), late = (docs['원고'].filter(d => !d.folder.includes('/')).at(-1) || docs['원고'].at(-1))?.rel;
   L.tabs = (l.tabsL || []).filter(r => has(r) || r.split('/')[0] !== w); await L.open(has(l.left) ? l.left : late, undefined, 0, true).catch(() => {}); if (cfg.split && l.right) { R.tabs = (l.tabsR || []).filter(r => has(r) || r.split('/')[0] !== w); await R.open(l.right, undefined, 0, true).catch(() => R.clear()); }
   active = L; act(); drawCurrent(); L.ta.focus({ preventScroll: true }); chatWork(); remember();
@@ -480,7 +480,7 @@ const openFile = guard(async files => {
 api.on('open-files', f => openFile(f));
 // 왼쪽 창 접기: 실제 폭을 줄이며 밀어 넣는다
 async function sideOpen(on) {
-  const a = $('#aside'), w = a.offsetWidth || (cfg.side === 'claude' ? cfg.awChat || 380 : cfg.awList || 264); for (const e of [L, R]) e.unhit(); cfg.noside = !on; api.cfg({ noside: !on }); $('#sideBtn').classList.toggle('off', !on);
+  const a = $('#aside'), w = a.offsetWidth || cfg.awList || 264; for (const e of [L, R]) e.unhit(); cfg.noside = !on; api.cfg({ noside: !on }); $('#sideBtn').classList.toggle('off', !on);
   if (on) { a.hidden = false; await anim(a, [{ marginLeft: -a.offsetWidth + 'px' }, { marginLeft: 0 }], 190); } else { await anim(a, [{ marginLeft: 0 }, { marginLeft: -w + 'px' }], 190); a.hidden = !!cfg.noside; }
 }
 // 양쪽 자리 바꾸기: 보이는 순서만 바꾸므로 커서, 되돌리기 기록, 보던 자리가 그대로 남는다
@@ -501,7 +501,7 @@ function split(on) { if (!on) { R.clear(); active = L; } setc(on ? { split: true
   m.ondblclick = () => { show(.5); end(); }; m.onkeydown = e => { const d = { ArrowLeft: -.02, ArrowRight: .02 }[e.key]; if (d) { e.preventDefault(); show(fit((cfg.ratio || .5) + d, box()[1])); end(); } };
 }
 function right() { if (!cfg.split) { setc({ split: true }); act(); } const e = cfg.swap ? L : R; e.activate(); return e; }
-$('#tabs').onclick = e => { const b = e.target.closest('button'); if (b && work) { tab = b.dataset.tab; clearQ(); openSide('list'); drawSide(); remember(); } };
+$('#tabs').onclick = e => { const b = e.target.closest('button'); if (b && work) { tab = b.dataset.tab; clearQ(); drawSide(); remember(); } };
 $('#workBtn').onclick = guard(async () => { if (!document.body.classList.contains('athome')) home = await api.home(); const fav = new Set(cfg.fav || []); pop($('#workBtn'), [...(work ? [item('작품 제목과 설명', () => infoBox(home.find(h => h.work === work))), el('hr')] : []), ...[...home].sort((a, b) => fav.has(b.work) - fav.has(a.work) || b.at - a.at).map(h => item((h.work === work ? '✓ ' : fav.has(h.work) ? '★ ' : '') + h.title, guard(() => h.work === work ? leaveHome() : openWork(h.work)))), el('hr'), item('새 작품', () => infoBox(null))]); });
 
 addEventListener('keydown', guard(async e => {
@@ -512,14 +512,14 @@ addEventListener('keydown', guard(async e => {
   if (c && (e.code === 'KeyZ' || e.code === 'KeyY') && e.target === E.ta && E.twin() && lastEd === E.twin()) { e.preventDefault(); return E.history(e.code === 'KeyY' || e.shiftKey ? 'redo' : 'undo'); }
   if (e.key === 'F11') { e.preventDefault(); if (!at) document.body.classList.toggle('focus'); } else if (at) return;
   else if (e.key === 'F7') { e.preventDefault(); openCheck(E); }
-  else if (c && e.shiftKey && e.code === 'KeyF') { e.preventDefault(); openSide('list'); if (cfg.noside) sideOpen(true); qEl.focus(); qEl.select(); }
+  else if (c && e.shiftKey && e.code === 'KeyF') { e.preventDefault(); if (cfg.noside) sideOpen(true); qEl.focus(); qEl.select(); }
   else if (c && e.code === 'KeyS') { e.preventDefault(); if (E.rel) { api.push(E.rel, E.ta.value); if (await api.save(E.rel)) toast('저장하고 이전 버전에도 남겼습니다', 1800); } }
   else if (c && e.code === 'KeyF') { e.preventDefault(); E.find(); }
   else if (c && !e.shiftKey && e.code === 'KeyB') { e.preventDefault(); sideOpen(!!cfg.noside); }
   else if (c && e.code === 'KeyW') { e.preventDefault(); if (E.tabs.length > 1) E.closeTab(E.rel); else if (E === R) split(false); }
   else if (c && e.key === 'Tab' && E.tabs.length > 1) { e.preventDefault(); const n = E.tabs.length; await E.open(E.tabs[(E.tabs.indexOf(E.rel) + (e.shiftKey ? n - 1 : 1)) % n]); E.ta.focus({ preventScroll: true }); }
   else if (c && e.code === 'KeyN') { e.preventDefault(); await newDoc('원고'); }
-  else if (c && e.code === 'KeyJ') { e.preventDefault(); if (cfg.side === 'claude') { openSide('list'); E.ta.focus(); } else { openSide('claude'); if (cfg.noside) sideOpen(true); $('#cin').focus(); } }
+  else if (c && e.code === 'KeyJ') { e.preventDefault(); if (!api.web) toggleClaude(); }
   else if (c && e.shiftKey && e.code === 'Backslash') { e.preventDefault(); swap(); }
   else if (c && e.code === 'Backslash') { e.preventDefault(); split(!cfg.split); }
 }));

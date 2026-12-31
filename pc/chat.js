@@ -1,22 +1,33 @@
-/* 왼쪽 클로드 대화창 */
+/* 오른쪽 클로드 대화창 */
 const C = { log: [], session: null, busy: null, ready: null, loaded: null };
 const QUICK = ['지금 회차를 읽고 막히거나 어색한 부분을 짚어 줘', '앞 회차와 설정이 어긋나는 곳이 있는지 봐 줘', '다음 회차 전개를 3가지로 제안해 줘'];
 const PHASE = { Read: '읽는 중', Grep: '찾는 중', Glob: '파일을 찾는 중', Edit: '고치는 중', Write: '쓰는 중' };
 const cin = $('#cin'), clog = $('#clog');
 
-function openSide(v) {
-  cfg.side = v; const c = v === 'claude'; $('#list').hidden = c; $('#chat').hidden = !c;
-  document.querySelectorAll('.sw button').forEach(b => b.setAttribute('aria-selected', b.dataset.side === v)); aw(); api.cfg({ side: v });
-  if (c) { ctx(); loadChat(); if (!C.ready) check(); }
+// 오른쪽 클로드 창. 왼쪽 목록과 따로 열고 접는다
+function openClaude(on = true, quiet) {
+  const a = $('#claude'), was = !a.hidden && a.offsetWidth > 0; cfg.cc = on; api.cfg({ cc: on }); $('#ccBtn').classList.toggle('on', on); $('#ccBtn').setAttribute('aria-expanded', on); for (const e of [L, R]) e.unhit();
+  if (on) { a.hidden = false; aw(); if (!a.offsetWidth && !$('#check').hidden) { closeCheck(); $('#check').hidden = true; } if (!was && !quiet) anim(a, [{ marginRight: -a.offsetWidth + 'px' }, { marginRight: 0 }], 190); ctx(); loadChat(); if (!C.ready) check(); }
+  else if (quiet || !was) a.hidden = true; else anim(a, [{ marginRight: 0 }, { marginRight: -a.offsetWidth + 'px' }], 170).then(() => { if (!cfg.cc) a.hidden = true; });
 }
-// 대화할 때는 넓게, 목록을 볼 때는 좁게. 폭은 각각 기억한다
-function aw() { const k = cfg.side === 'claude' ? 'awChat' : 'awList'; document.documentElement.style.setProperty('--aw', (cfg[k] || (k === 'awChat' ? 380 : 264)) + 'px'); return k; }
-$('.sw').onclick = e => { const b = e.target.closest('button'); if (b) { openSide(b.dataset.side); if (b.dataset.side === 'claude') cin.focus(); } };
-$('#grip').onpointerdown = e => {
-  const g = e.currentTarget, k = aw(); g.setPointerCapture(e.pointerId);
-  g.onpointermove = m => { cfg[k] = Math.round(Math.max(210, Math.min(innerWidth * .5, m.clientX))); aw(); };
-  g.onpointerup = () => { g.onpointermove = g.onpointerup = null; api.cfg({ [k]: cfg[k] }); };
-};
+const openSide = v => v === 'claude' && openClaude(true);
+const toggleClaude = () => { const shown = cfg.cc && $('#claude').offsetWidth > 0; openClaude(!shown); if (shown) pane().ta.focus({ preventScroll: true }); else cin.focus({ preventScroll: true }); };
+$('#ccBtn').append(icon('sideR'), '클로드'); $('#cfold').append(icon('sideR')); $('#ccBtn').onclick = $('#cfold').onclick = toggleClaude;
+// 양쪽 창의 폭은 각각 기억한다
+function aw() { const s = document.documentElement.style; s.setProperty('--aw', (cfg.awList || 264) + 'px'); s.setProperty('--cw', (cfg.awChat || 380) + 'px'); }
+const gripper = (g, k, size) => { g.onpointerdown = e => {
+  g.setPointerCapture(e.pointerId); g.onpointermove = m => { cfg[k] = Math.round(Math.max(k === 'awChat' ? 290 : 210, Math.min(innerWidth * .5, size(m)))); aw(); };
+  g.onlostpointercapture = () => { g.onpointermove = g.onlostpointercapture = null; for (const e of [L, R]) e.unhit(); api.cfg({ [k]: cfg[k] }); };
+}; };
+gripper($('#grip'), 'awList', m => m.clientX); gripper($('#cgrip'), 'awChat', m => innerWidth - m.clientX);
+
+/* 모델 고르기 */
+const MODELS = ['claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-5-5'], OLD = { opus: MODELS[0], sonnet: MODELS[2], haiku: MODELS[4] };
+const modelName = id => { const m = /claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)/.exec(id || ''); return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? '.' + m[3] : ''}` : id || ''; };
+function drawModels() {
+  const v = OLD[cfg.model] || cfg.model || '', l = v && !MODELS.includes(v) ? [...MODELS, v] : MODELS; if (v !== (cfg.model || '')) { cfg.model = v; api.cfg({ model: v }); }
+  $('#cmodel').replaceChildren(el('option', { value: '', textContent: '기본' + (cfg.baseModel ? ` (${modelName(cfg.baseModel)})` : '') }), ...l.map(m => el('option', { value: m, textContent: modelName(m) }))); $('#cmodel').value = v;
+}
 
 const check = guard(async () => { C.ready = null; draw(); const s = await api.claudeStatus(); C.found = s.found; C.ready = s.found && s.loggedIn; C.known = true; draw(); });
 let pollT;
@@ -105,7 +116,7 @@ function draw() {
     const live = C.busy === m, d = el('div', { className: 'ai' }, ...body(m.ai, live, m)); if (live) d.append(el('p', { className: 'now', textContent: m.now || '생각하는 중' }));
     if (!live && m.files?.length) d.append(el('div', { className: 'files' }, ...m.files.map(r => el('button', { textContent: r.split('/')[1] + ' / ' + nameOf(r), onclick: guard(() => pane().open(r)) }))));
     if (m.err) d.append(el('p', { className: 'err', textContent: m.err })); if (m.auth) d.append(el('button', { className: 'primary', textContent: '클로드 로그인', onclick: login }));
-    if (!live && m.ai && !m.ai.includes('```')) d.append(acts(m.ai)); k.push(d);
+    if (!live && m.ai && !m.ai.includes('```')) d.append(acts(m.ai)); if (!live && m.model) d.append(el('small', { className: 'by', textContent: modelName(m.model) })); k.push(d);
   }
   if (C.bad && C.ready) k.push(el('div', { className: 'blk job' }, el('p', { textContent: `이름에 물결표가 든 폴더와 문서 ${C.bad}개를 클로드가 읽지 못합니다. 1~10화를 1-10화처럼 바꾸면 읽을 수 있습니다. 순서와 이전 버전은 그대로 따라갑니다.` }), el('div', { className: 'row' }, el('button', { type: 'button', id: 'fixBtn', className: 'primary', textContent: '이름 한꺼번에 바꾸기', onclick: guard(async e => { if (C.busy) throw new Error('답변이 끝난 뒤 눌러 주세요'); e.target.disabled = true; for (const x of [L, R]) if (x.rel && x.dirty) api.push(x.rel, x.ta.value); const r = await api.fixNames(); C.bad = await api.badNames(); C.told = '이름에 물결표가 든 폴더와 문서를 모두 붙임표로 바꿨다(예: 1~10화는 1-10화). 이제 읽을 수 있다. 경로는 _목차.md를 다시 보고 확인할 것'; await refresh(); draw(); toast(r.left.length ? `${r.done}개를 바꿨습니다. 못 바꾼 것: ${r.left.join(', ')}` : `${r.done}개를 바꿨습니다. 클로드에게 다시 부탁해 보세요`, r.left.length ? 12000 : 5000); }) }))));
   clog.replaceChildren(...k); if (end || C.jump) clog.scrollTop = clog.scrollHeight; C.jump = false;
@@ -116,7 +127,7 @@ const ask_ = guard(async (q, perm = $('#cperm').value) => {
   q = q.trim(); if (!q || C.busy || !C.ready || !work) return; await loadChat();
   const e = target(), s = selOf(e).trim(); if (e.rel && e.dirty) api.push(e.rel, e.ta.value);
   const info = [`작품 폴더: ${work}`, '앱 조작(이름 바꾸기, 옮기기, 폴더와 문서 만들기, 순서, 휴지통, 열기, 화면): 작업 블록으로 가능', e.rel && `지금 연 문서: ${e.rel}`, R.rel && e !== R && `나란히 연 문서: ${R.rel}`].filter(Boolean).join('\n') + (C.told ? `\n바로 앞에서 작가가 실행한 앱 작업: ${C.told}` : ''); C.told = '';
-  C.log.push({ me: q, ctx: $('#cctx').textContent.replace('함께 보냄: ', '') }); const m = { ai: '' }; C.log.push(m); C.busy = m; C.jump = true; cin.value = ''; draw();
+  C.log.push({ me: q, ctx: $('#cctx').textContent.replace('함께 보냄: ', '') }); const m = { ai: '', picked: $('#cmodel').value || undefined }; C.log.push(m); C.busy = m; C.jump = true; cin.value = ''; draw();
   try { await api.claudeAsk({ prompt: `[앱이 붙인 정보]\n${info}${s ? `\n\n[작가가 선택한 글]\n${s}` : ''}\n\n[작가의 부탁]\n${q}`, session: C.session, work, edit: perm, model: $('#cmodel').value }); }
   catch (x) { m.err = x.message; C.busy = null; draw(); }
 });
@@ -125,9 +136,10 @@ api.on('claude', (t, d) => {
   if (t === 'text') { m.ai += d; m.now = '쓰는 중'; }
   else if (t === 'turn') { if (m.ai && !m.ai.endsWith('\n\n')) m.ai += '\n\n'; m.now = '생각하는 중'; }
   else if (t === 'tool') { if (d.name === 'Edit' || d.name === 'Write') { const p = d.file.replace(/\\/g, '/'), i = p.lastIndexOf(`/${C.loaded}/`); if (i >= 0) { const r = p.slice(i + 1); if (!(m.files ||= []).includes(r)) m.files.push(r); } } m.now = `${d.file ? d.file.split(/[\\/]/).pop() + ' ' : ''}${PHASE[d.name] || '확인하는 중'}`; }
+  else if (t === 'model') { m.model = d; if (!m.picked && cfg.baseModel !== d) { cfg.baseModel = d; api.cfg({ baseModel: d }); drawModels(); } }
   else if (t === 'retry') m.now = '연결이 불안정해 다시 시도하는 중';
   else if (t === 'fresh') m.now = '앞 대화를 이어 갈 수 없어 새로 시작하는 중';
-  else if (t === 'end') { C.session = d.session || null; if (d.text) m.ai += d.text; if (d.stopped) m.err = '멈췄습니다'; if (d.error) m.err = d.error; if (d.auth) m.auth = true; if (m.files) { const f = m.files; refresh().then(() => { const have = new Set(Object.values(docs).flat().map(x => x.rel)); m.files = f.filter(r => have.has(r)); keep(); soon(); }).catch(() => {}); } m.ai = m.ai.trim(); delete m.now; C.busy = null; keep(); if (C.loaded !== work) loadChat(); }
+  else if (t === 'end') { C.session = d.session || null; if (d.text) m.ai += d.text; if (d.stopped) m.err = '멈췄습니다'; if (d.error) m.err = /issue with the selected model/i.test(d.error) ? `${modelName(m.picked)}를 이 PC에서 쓸 수 없습니다. 위에서 다른 모델을 골라 주세요` : d.error; if (d.auth) m.auth = true; if (m.files) { const f = m.files; refresh().then(() => { const have = new Set(Object.values(docs).flat().map(x => x.rel)); m.files = f.filter(r => have.has(r)); keep(); soon(); }).catch(() => {}); } m.ai = m.ai.trim(); delete m.now; C.busy = null; keep(); if (C.loaded !== work) loadChat(); }
   soon();
 });
 $('#cform').onsubmit = e => { e.preventDefault(); if (C.busy) api.claudeStop(); else ask_(cin.value); };
@@ -143,4 +155,4 @@ $('#ctidy').onclick = guard(async () => {
   ask_(`아래 원고를 읽고 새로 나온 내용을 ${kinds.join(', ')} 폴더에 정리해 줘. 이미 문서가 있으면 덧붙여 줘.${r.p ? ' 플롯은 회차별 요약과 심은 떡밥, 거둔 떡밥으로 정리해 줘.' : ''}\n${r.w === 'all' && list.length > 40 ? `원고 폴더의 모든 회차 (${list.length}개)` : list.map(x => '- ' + x.split('/').slice(1).join('/')).join('\n')}`, 'notes');
 });
 $('#cmodel').onchange = e => { cfg.model = e.target.value; api.cfg({ model: cfg.model }); };
-function chatWork() { if (cfg.side === 'claude') { ctx(); loadChat(); } }
+function chatWork() { if (cfg.cc) { ctx(); loadChat(); } }
