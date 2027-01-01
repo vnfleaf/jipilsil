@@ -79,6 +79,7 @@ function form({ title, text = '', ok, fields }) {
 }
 
 /* ---------- 편집기 ---------- */
+const undo = new Undo();
 class Editor {
   constructor(host, side) {
     this.host = host; this.side = side; this.rel = null; this.tabs = []; this.ver = 0; this.dirty = false;
@@ -99,14 +100,16 @@ class Editor {
       btn('find', '찾기, 바꾸기 (Ctrl+F)', () => this.find()), btn('hist', '이전 버전', () => history_(this)), Object.assign(btn('copy', '본문 전체 복사', guard(async () => { await api.copy(this.ta.value); toast('본문을 복사했습니다', 1800); })), { className: 'cp' }), btn('out', '한글, txt로 내보내기', () => exportDoc(this)), more);
     this.strip = el('div', { className: 'strip', hidden: true }); this.strip.setAttribute('role', 'tablist'); this.wrap = el('div', { className: 'wrap' }, this.ta); this.idle = el('div', { className: 'idle' }); host.append(this.strip, this.head, this.bar, this.wrap); this.wrap.append(this.idle);
     this.idle.append(el('p', { textContent: side === 'left' ? '왼쪽 목록에서 문서를 고르세요' : '왼쪽 목록에서 문서를 누르면 여기에 열립니다' }), el('button', { textContent: '다른 작품 문서 열기', onclick: e => otherWork(e.currentTarget, this) }));
-    this.ta.oninput = () => this.changed(); this.ta.onfocus = () => this.activate(); host.addEventListener('mousedown', () => this.activate());
+    this.ta.oninput = e => this.changed(e); let hit = 0;
+    this.ta.onkeydown = e => { if (!(e.ctrlKey || e.metaKey) || e.altKey || (e.code !== 'KeyZ' && e.code !== 'KeyY')) return; e.preventDefault(); e.stopPropagation(); hit = Date.now(); this.history(e.code === 'KeyY' || e.shiftKey ? 'redo' : 'undo'); };
+    this.ta.addEventListener('beforeinput', e => { if (!/^history/.test(e.inputType)) return; e.preventDefault(); if (Date.now() - hit > 80) this.history(e.inputType === 'historyRedo' ? 'redo' : 'undo'); }); this.ta.onfocus = () => this.activate(); host.addEventListener('mousedown', () => this.activate());
     this.ta.onscroll = () => { if (this.layer) this.layer.scrollTop = this.ta.scrollTop; this.putHit?.(); };
     this.ta.addEventListener('compositionstart', () => this.composing = true);
     this.ta.addEventListener('compositionend', () => { this.composing = false; if (this.later) { const l = this.later; this.later = null; this.outside(...l); } });
     this.fill();
   }
   activate() { if (active === this) return; active = this; act(); drawCurrent(); status(); if (typeof ctx === 'function') ctx(); }
-  changed() { this.unhit(); if (!this.rel) return; api.push(this.rel, this.ta.value); this.dirty = true; lastEd = this; this.mirror(); recheck(this); status(); }
+  changed(e) { this.unhit(); if (!this.rel) return; undo.type(this.rel, this.ta.value, this.ta.selectionEnd, e?.inputType, e?.data); api.push(this.rel, this.ta.value); this.dirty = true; this.mirror(); recheck(this); status(); }
   // 같은 문서를 양쪽에 띄웠으면 고친 내용을 반대쪽에도 바로 보여 준다. 반대쪽 커서와 보던 자리는 지킨다
   twin() { const o = this === L ? R : L; return this.rel && o.rel === this.rel ? o : null; }
   mirror() {
@@ -115,16 +118,18 @@ class Editor {
     const fix = p => p <= i ? p : p >= a.length - k ? p + b.length - a.length : Math.min(p, b.length - k), s = fix(o.ta.selectionStart), e = fix(o.ta.selectionEnd), y = o.ta.scrollTop;
     o.set(b); o.ta.setSelectionRange(s, e); o.ta.scrollTop = y; o.dirty = this.dirty;
   }
-  // 되돌리기 기록은 마지막에 고친 쪽에 있으므로 그쪽에서 실행하고 돌아온다
+  // 되돌리기, 다시 하기. 기록은 문서마다 따로 있고 양쪽에 띄운 같은 문서는 함께 쓴다
   history(c) {
-    const o = this.twin(), e = o && lastEd === o ? o : this, y = this.ta.scrollTop; e.ta.focus({ preventScroll: true }); document.execCommand(c); if (e !== this) { this.ta.focus({ preventScroll: true }); this.ta.scrollTop = y; }
+    const ta = this.ta; if (!this.rel) return; if (this.composing) { ta.blur(); this.composing = false; } ta.focus({ preventScroll: true }); if (ta.value !== undo.m.get(this.rel)?.text) undo.see(this.rel, ta.value);
+    const r = undo.go(this.rel, c === 'undo'); if (!r) return toast(c === 'undo' ? '더 되돌릴 것이 없습니다' : '다시 할 것이 없습니다', 1400); const y = ta.scrollTop; this.set(r.text); ta.setSelectionRange(r.caret, r.caret); ta.scrollTop = y; const t = this.topOf(r.caret); if (t < y + 8 || t > y + ta.clientHeight - 48) ta.scrollTop = t - ta.clientHeight / 3; this.changed();
   }
+  topOf(a) { const m = el('div', { className: 'mirror' }), c = getComputedStyle(this.ta), k = el('span', { textContent: ' ' }); for (const p of ['fontFamily', 'fontSize', 'lineHeight', 'wordBreak', 'overflowWrap', 'padding']) m.style[p] = c[p]; m.style.width = this.ta.clientWidth + 'px'; m.append(this.ta.value.slice(0, a), k); this.wrap.append(m); const t = k.offsetTop; m.remove(); return t; }
   async open(rel, at, len = 0, fresh) {
     if (!rel) return this.clear();
     if (this.rel !== rel) {
       this.remember(); const v = ++this.ver, text = await api.open(rel); if (v !== this.ver) return;
       const i = this.tabs.indexOf(this.rel); if (!this.tabs.includes(rel)) { if (fresh || i < 0) this.tabs.splice(i + 1, 0, rel); else this.tabs[i] = rel; }
-      this.rel = rel; this.set(text); this.dirty = false; this.ta.disabled = this.title.disabled = false;
+      this.rel = rel; this.set(text); undo.see(rel, text); this.dirty = false; this.ta.disabled = this.title.disabled = false;
       const p = cfg.pos?.[rel]; this.ta.setSelectionRange(p?.[0] || 0, p?.[0] || 0); this.ta.scrollTop = p?.[1] || 0; checkMoved(this);
     }
     if (at !== undefined) this.jump(at, len); this.fill(); this.drawTabs(); drawCurrent(); remember(); status();
@@ -148,7 +153,7 @@ class Editor {
   // 앱 밖(클로드 등)에서 파일이 바뀌었을 때
   outside(text, base, quiet) {
     if (this.ta.value !== base) { api.push(this.rel, this.ta.value); if (this === R && this.twin()) return; toast('밖에서 고친 내용과 겹쳤습니다. 화면의 원고를 유지했고, 밖에서 고친 내용은 이전 버전에 있습니다', 8000); return; }
-    const s = this.ta.selectionStart, y = this.ta.scrollTop; this.set(text); this.ta.setSelectionRange(s, s); this.ta.scrollTop = y; status();
+    const s = this.ta.selectionStart, y = this.ta.scrollTop; this.set(text); undo.put(this.rel, text); this.ta.setSelectionRange(s, s); this.ta.scrollTop = y; status();
     if (!quiet) toast('밖에서 고친 내용을 불러왔습니다. 고치기 전 원고는 이전 버전에 있습니다', 6000);
   }
   rename = guard(async () => {
@@ -181,7 +186,7 @@ class Editor {
   }
 }
 const nameOf = rel => rel ? rel.split('/').pop().replace(/\.(txt|md)$/i, '') : '';
-const L = new Editor($('#left'), 'left'), R = new Editor($('#right'), 'right'); active = L; let lastEd = null;
+const L = new Editor($('#left'), 'left'), R = new Editor($('#right'), 'right'); active = L;
 // 작품 탭과 문서 탭이 같이 쓰는 모양
 function tab_(name, tip, on, go, close, menu) {
   const x = btn('close', '닫기', e => { e.stopPropagation(); shut(); }), b = el('button', { className: 'go', textContent: name, title: tip, onclick: go }), t = el('div', { className: 'tab' + (on ? ' on' : '') }, b, x); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', on);
@@ -542,7 +547,7 @@ addEventListener('keydown', guard(async e => {
   if (e.key === 'Escape') { if (!$('#pop').hidden) $('#pop').hidden = true; else if (!dlg) document.body.classList.remove('focus'); return; }
   if (dlg) return; const E = pane();
   if (c && e.code === 'KeyO') { e.preventDefault(); return openFile(); }
-  if (c && (e.code === 'KeyZ' || e.code === 'KeyY') && e.target === E.ta && E.twin() && lastEd === E.twin()) { e.preventDefault(); return E.history(e.code === 'KeyY' || e.shiftKey ? 'redo' : 'undo'); }
+  if (c && !at && (e.code === 'KeyZ' || e.code === 'KeyY') && !e.target.closest?.('input,textarea,select')) { e.preventDefault(); return E.history(e.code === 'KeyY' || e.shiftKey ? 'redo' : 'undo'); }
   if (e.key === 'F11') { e.preventDefault(); if (!at) document.body.classList.toggle('focus'); } else if (at) return;
   else if (e.key === 'F7') { e.preventDefault(); openCheck(E); }
   else if (c && e.shiftKey && e.code === 'KeyF') { e.preventDefault(); if (cfg.noside) sideOpen(true); qEl.focus(); qEl.select(); }
@@ -570,7 +575,7 @@ api.on('external', (rel, ...a) => eds(rel).forEach(e => { if (e.composing) e.lat
 // 문서, 폴더, 작품의 이름이나 자리가 바뀌면 화면이 기억하던 경로도 바꾼다
 api.on('moved', (from, to) => {
   const m = r => r === from ? to : r?.startsWith(from + '/') ? to + r.slice(from.length) : r, keys = o => o && Object.fromEntries(Object.entries(o).map(([k, v]) => [m(k), v]));
-  for (const e of [L, R]) { const n = m(e.rel); e.tabs = e.tabs.map(m); if (n === e.rel) e.drawTabs(); else { e.rel = n; if (K.ed === e) K.rel = n; if (document.activeElement !== e.title) e.title.value = nameOf(n); e.drawTabs(); } }
+  undo.move(m); for (const e of [L, R]) { const n = m(e.rel); e.tabs = e.tabs.map(m); if (n === e.rel) e.drawTabs(); else { e.rel = n; if (K.ed === e) K.rel = n; if (document.activeElement !== e.title) e.title.value = nameOf(n); e.drawTabs(); } }
   cfg.pos = keys(cfg.pos); cfg.fold = keys(cfg.fold); cfg.lastIn = keys(cfg.lastIn); for (const l of Object.values(cfg.lastIn || {})) { l.left = m(l.left); l.right = m(l.right); l.tabsL = l.tabsL?.map(m); l.tabsR = l.tabsR?.map(m); l.work = m(l.work); } cfg.fav = cfg.fav?.map(m); cfg.workOrder = cfg.workOrder?.map(m); cfg.open = cfg.open?.map(m); api.cfg({ open: cfg.open }); if (C.loaded === from) C.loaded = to; if (work === from) work = to; api.cfg({ fold: cfg.fold, fav: cfg.fav, ...(cfg.workOrder ? { workOrder: cfg.workOrder } : {}) }); remember();
 });
 let listT; api.on('list', () => { clearTimeout(listT); listT = setTimeout(guard(async () => { if (!$('#home').hidden) { if (!document.querySelector('dialog[open]')) { home = await api.home(); drawHome(); } } else { await refresh(); if (query) runQ(); } }), 250); });
