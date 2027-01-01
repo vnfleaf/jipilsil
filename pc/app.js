@@ -6,7 +6,7 @@ const FONTS = { batang: '"Gowun Batang",Batang,serif', gothic: 'Pretendard,"Malg
 const BUILTIN = { batang: '고운바탕', gothic: '프리텐다드', malgun: '맑은 고딕' };
 let cfg, root, work = null, tab = '문서', docs = {}, folders = {}, order = {}, home = [], active, saveErr = false;
 
-const fontCss = f => FONTS[f] || `${JSON.stringify(f)},"Malgun Gothic",sans-serif`;
+const fontCss = f => (cfg?.ty?.mid === false ? '' : '"Jipilsil Dots",') + (FONTS[f] || `${JSON.stringify(f)},"Malgun Gothic",sans-serif`);
 const fontName = f => BUILTIN[f] || f;
 const btn = (k, title, fn, text) => { const b = el('button', { type: 'button', title, onclick: fn }, icon(k)); if (text) b.append(text); else b.setAttribute('aria-label', title); return b; };
 

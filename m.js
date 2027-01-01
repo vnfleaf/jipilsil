@@ -1,7 +1,7 @@
 'use strict';
 const $ = s => document.querySelector(s), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k.filter(x => x !== null && x !== undefined && x !== false)); return e; };
 const count = s => [...s.replace(/\n/g, '')].length, fmt = n => n.toLocaleString('ko-KR'), natural = new Intl.Collator('ko', { numeric: true }).compare;
-const FONTS = { batang: '"Gowun Batang",serif', gothic: 'Pretendard,"Apple SD Gothic Neo",sans-serif' };
+const FONTS = { batang: '"Jipilsil Dots","Gowun Batang",serif', gothic: '"Jipilsil Dots",Pretendard,"Apple SD Gothic Neo",sans-serif' };
 ICONS.back = '<path d="m15 18-6-6 6-6" />'; ICONS.prev = '<path d="m18 15-6-6-6 6" />'; ICONS.next = '<path d="m6 9 6 6 6-6" />';
 ICONS.menu = '<path d="M4 7h16M4 12h16M4 17h10" />'; ICONS.left = ICONS.back; ICONS.right = '<path d="m9 18 6-6-6-6" />'; ICONS.gear = '<path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" />'; ICONS.pc = '<rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" />'; ICONS.man = '<circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5" />'; ICONS.flow = '<circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="12" r="2.5" /><circle cx="6" cy="18" r="2.5" /><path d="M8.5 6H12a3 3 0 0 1 3 3v.5M8.5 18H12a3 3 0 0 0 3-3v-.5" />'; ICONS.book = '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z" /><path d="M5 17a3 3 0 0 1 3-3h11" />'; ICONS.pen = '<path d="M4 20h4L19 9l-4-4L4 16z" />';
 const ib = (k, title, fn) => { const b = el('button', { type: 'button', className: 'i', title, onclick: fn }, icon(k)); b.setAttribute('aria-label', title); return b; };
