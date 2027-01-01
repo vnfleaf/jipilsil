@@ -1,5 +1,5 @@
 // 앱 화면 파일을 휴대폰에 두어 인터넷 없이도 켜지게 한다. 원고는 여기에 담지 않는다
-const V = 'jipilsil-7', CORE = ['./', 'index.html', 'm.css', 'm.js', 'go.js', 'code.js', 'pc/', 'pc/core.js', 'pc/style.css', 'pc/undo.js', 'pc/app.js', 'pc/check.js', 'pc/chat.js', 'pc/boot.js', 'pc/icons.js', 'pc/qr.js', 'drive.js', 'icons.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'fonts/PretendardVariable.woff2', 'fonts/gowun.css'];
+const V = 'jipilsil-8', CORE = ['./', 'index.html', 'm.css', 'm.js', 'go.js', 'code.js', 'pc/', 'pc/core.js', 'pc/style.css', 'pc/undo.js', 'pc/app.js', 'pc/typing.js', 'pc/check.js', 'pc/chat.js', 'pc/boot.js', 'pc/icons.js', 'pc/qr.js', 'drive.js', 'icons.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'fonts/PretendardVariable.woff2', 'fonts/gowun.css'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(CORE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('jipilsil-') && n !== V).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 const page = u => /\/pc\//.test(u.pathname) ? 'pc/' : './';

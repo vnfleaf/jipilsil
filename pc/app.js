@@ -80,6 +80,9 @@ function form({ title, text = '', ok, fields }) {
 
 /* ---------- 편집기 ---------- */
 const undo = new Undo();
+// 오늘 쓴 글자: 원고에서 직접 쓰고 지운 것만 더한다. 붙여넣기와 밖에서 고친 것은 빼고, 창 2개에 같은 문서가 있어도 1번만 센다
+const len = new Map(), day = () => new Date().toLocaleDateString('sv');
+function wrote(ed, e) { const n = count(ed.ta.value), was = len.get(ed.rel); len.set(ed.rel, n); if (was === undefined || !e?.inputType && !e?.auto && !e?.undo || /Paste|Drop|Cut/.test(e.inputType || '') || ed.rel.split('/')[1] !== '원고') return; const d = day(); if (cfg.today?.d !== d) cfg.today = { d, n: 0 }; cfg.today.n += n - was; }
 class Editor {
   constructor(host, side) {
     this.host = host; this.side = side; this.rel = null; this.tabs = []; this.ver = 0; this.dirty = false;
@@ -97,19 +100,20 @@ class Editor {
     const more = btn('more', '더 보기', () => docMenu(more, this));
     this.bar = el('div', { className: 'tb' }, keep(btn('undo', '되돌리기 (Ctrl+Z)', cmd('undo'))), keep(btn('redo', '다시 하기 (Ctrl+Y)', cmd('redo'))), sep(), this.fn,
       keep(el('button', { textContent: '−', title: '글자 작게', onclick: size(-1) })), this.sz, keep(el('button', { textContent: '+', title: '글자 크게', onclick: size(1) })), sep(), ck, sep(),
-      btn('find', '찾기, 바꾸기 (Ctrl+F)', () => this.find()), btn('hist', '이전 버전', () => history_(this)), Object.assign(btn('copy', '본문 전체 복사', guard(async () => { await api.copy(this.ta.value); toast('본문을 복사했습니다', 1800); })), { className: 'cp' }), btn('out', '한글, txt로 내보내기', () => exportDoc(this)), more);
+      btn('find', '찾기, 바꾸기 (Ctrl+F)', () => this.find()), btn('sym', '부호 넣기, 집필 편의', () => { this.activate(); Typing.menu(this.bar.querySelector('.sy'), this); }), btn('hist', '이전 버전', () => history_(this)), Object.assign(btn('copy', '본문 전체 복사', guard(async () => { await api.copy(this.ta.value); toast('본문을 복사했습니다', 1800); })), { className: 'cp' }), btn('out', '한글, txt로 내보내기', () => exportDoc(this)), more);
+    this.bar.querySelector('[aria-label^="부호 넣기"]').classList.add('sy');
     this.strip = el('div', { className: 'strip', hidden: true }); this.strip.setAttribute('role', 'tablist'); this.wrap = el('div', { className: 'wrap' }, this.ta); this.idle = el('div', { className: 'idle' }); host.append(this.strip, this.head, this.bar, this.wrap); this.wrap.append(this.idle);
     this.idle.append(el('p', { textContent: side === 'left' ? '왼쪽 목록에서 문서를 고르세요' : '왼쪽 목록에서 문서를 누르면 여기에 열립니다' }), el('button', { textContent: '다른 작품 문서 열기', onclick: e => otherWork(e.currentTarget, this) }));
-    this.ta.oninput = e => this.changed(e); let hit = 0;
-    this.ta.onkeydown = e => { if (!(e.ctrlKey || e.metaKey) || e.altKey || (e.code !== 'KeyZ' && e.code !== 'KeyY')) return; e.preventDefault(); e.stopPropagation(); hit = Date.now(); this.history(e.code === 'KeyY' || e.shiftKey ? 'redo' : 'undo'); };
-    this.ta.addEventListener('beforeinput', e => { if (!/^history/.test(e.inputType)) return; e.preventDefault(); if (Date.now() - hit > 80) this.history(e.inputType === 'historyRedo' ? 'redo' : 'undo'); }); this.ta.onfocus = () => this.activate(); host.addEventListener('mousedown', () => this.activate());
+    this.ta.oninput = e => { this.changed(Typing.pair(this, e)); Typing.after(this, e); }; let hit = 0;
+    this.ta.onkeydown = e => { if (Typing.key(this, e)) { e.preventDefault(); e.stopPropagation(); return; } if (!(e.ctrlKey || e.metaKey) || e.altKey || (e.code !== 'KeyZ' && e.code !== 'KeyY')) return; e.preventDefault(); e.stopPropagation(); hit = Date.now(); this.history(e.code === 'KeyY' || e.shiftKey ? 'redo' : 'undo'); };
+    this.ta.addEventListener('beforeinput', e => { if (!/^history/.test(e.inputType)) return Typing.before(this, e); e.preventDefault(); if (Date.now() - hit > 80) this.history(e.inputType === 'historyRedo' ? 'redo' : 'undo'); }); this.ta.onfocus = () => this.activate(); host.addEventListener('mousedown', () => this.activate());
     this.ta.onscroll = () => { if (this.layer) this.layer.scrollTop = this.ta.scrollTop; this.putHit?.(); };
     this.ta.addEventListener('compositionstart', () => this.composing = true);
     this.ta.addEventListener('compositionend', () => { this.composing = false; if (this.later) { const l = this.later; this.later = null; this.outside(...l); } });
     this.fill();
   }
   activate() { if (active === this) return; active = this; act(); drawCurrent(); status(); if (typeof ctx === 'function') ctx(); }
-  changed(e) { this.unhit(); if (!this.rel) return; undo.type(this.rel, this.ta.value, this.ta.selectionEnd, e?.inputType, e?.data); api.push(this.rel, this.ta.value); this.dirty = true; this.mirror(); recheck(this); status(); }
+  changed(e) { this.unhit(); if (!this.rel) return; e?.auto ? undo.auto(this.rel, this.ta.value, this.ta.selectionEnd) : undo.type(this.rel, this.ta.value, this.ta.selectionEnd, e?.inputType, e?.data); wrote(this, e); api.push(this.rel, this.ta.value); this.dirty = true; this.mirror(); recheck(this); status(); }
   // 같은 문서를 양쪽에 띄웠으면 고친 내용을 반대쪽에도 바로 보여 준다. 반대쪽 커서와 보던 자리는 지킨다
   twin() { const o = this === L ? R : L; return this.rel && o.rel === this.rel ? o : null; }
   mirror() {
@@ -121,8 +125,10 @@ class Editor {
   // 되돌리기, 다시 하기. 기록은 문서마다 따로 있고 양쪽에 띄운 같은 문서는 함께 쓴다
   history(c) {
     const ta = this.ta; if (!this.rel) return; if (this.composing) { ta.blur(); this.composing = false; } ta.focus({ preventScroll: true }); if (ta.value !== undo.m.get(this.rel)?.text) undo.see(this.rel, ta.value);
-    const r = undo.go(this.rel, c === 'undo'); if (!r) return toast(c === 'undo' ? '더 되돌릴 것이 없습니다' : '다시 할 것이 없습니다', 1400); const y = ta.scrollTop; this.set(r.text); ta.setSelectionRange(r.caret, r.caret); ta.scrollTop = y; const t = this.topOf(r.caret); if (t < y + 8 || t > y + ta.clientHeight - 48) ta.scrollTop = t - ta.clientHeight / 3; this.changed();
+    const r = undo.go(this.rel, c === 'undo'); if (!r) return toast(c === 'undo' ? '더 되돌릴 것이 없습니다' : '다시 할 것이 없습니다', 1400); const y = ta.scrollTop; this.set(r.text); ta.setSelectionRange(r.caret, r.caret); ta.scrollTop = y; this.seen(r.caret); this.changed({ undo: !r.once });
   }
+  // 그 자리가 화면 밖이면 보이게 옮긴다
+  seen(a) { const ta = this.ta, y = ta.scrollTop, t = this.topOf(a); if (t < y + 8 || t > y + ta.clientHeight - 48) ta.scrollTop = t - ta.clientHeight / 3; }
   topOf(a) { const m = el('div', { className: 'mirror' }), c = getComputedStyle(this.ta), k = el('span', { textContent: ' ' }); for (const p of ['fontFamily', 'fontSize', 'lineHeight', 'wordBreak', 'overflowWrap', 'padding']) m.style[p] = c[p]; m.style.width = this.ta.clientWidth + 'px'; m.append(this.ta.value.slice(0, a), k); this.wrap.append(m); const t = k.offsetTop; m.remove(); return t; }
   async open(rel, at, len = 0, fresh) {
     if (!rel) return this.clear();
@@ -146,14 +152,14 @@ class Editor {
     this.drawTabs(); remember();
   }
   jump(a, len) { this.show(a, a + len); this.ta.setSelectionRange(a, a + len); }
-  set(t) { this.unhit(); this.ta.value = t; recheck(this); }
+  set(t) { this.unhit(); this.ta.value = t; if (this.rel && !len.has(this.rel)) len.set(this.rel, count(t)); recheck(this); }
   clear() { this.remember(); this.ver++; this.rel = null; this.tabs = []; this.drawTabs(); this.set(''); this.ta.disabled = this.title.disabled = true; checkMoved(this); this.fill(); }
   remember() { if (this.rel && !(this === R && this.twin())) (cfg.pos ||= {})[this.rel] = [this.ta.selectionStart, Math.round(this.ta.scrollTop)]; }
   fill() { this.title.value = nameOf(this.rel); const w = this.rel?.split('/')[0]; this.title.title = this.rel || ''; this.title.placeholder = this.rel ? '' : '열린 문서 없음'; this.idle.hidden = !!this.rel; this.bar.querySelectorAll('button').forEach(b => b.disabled = !this.rel); this.other = w && w !== work ? w : ''; }
   // 앱 밖(클로드 등)에서 파일이 바뀌었을 때
   outside(text, base, quiet) {
     if (this.ta.value !== base) { api.push(this.rel, this.ta.value); if (this === R && this.twin()) return; toast('밖에서 고친 내용과 겹쳤습니다. 화면의 원고를 유지했고, 밖에서 고친 내용은 이전 버전에 있습니다', 8000); return; }
-    const s = this.ta.selectionStart, y = this.ta.scrollTop; this.set(text); undo.put(this.rel, text); this.ta.setSelectionRange(s, s); this.ta.scrollTop = y; status();
+    const s = this.ta.selectionStart, y = this.ta.scrollTop; this.set(text); len.set(this.rel, count(text)); undo.put(this.rel, text); this.ta.setSelectionRange(s, s); this.ta.scrollTop = y; status();
     if (!quiet) toast('밖에서 고친 내용을 불러왔습니다. 고치기 전 원고는 이전 버전에 있습니다', 6000);
   }
   rename = guard(async () => {
@@ -464,7 +470,8 @@ function status() {
   const ed = pane().rel ? pane() : L, n = ed.rel ? count(ed.ta.value) : 0, man = ed.rel?.split('/')[1] === '원고', g = cfg?.goal || 0;
   $('#cnt').textContent = ed.rel ? (man && g ? `${fmt(n)} / ${fmt(g)}자` : `${fmt(n)}자`) : ''; $('.bar').hidden = !(man && g); $('#bar').style.width = Math.min(100, n / (g || 1) * 100) + '%';
   $('#left2').textContent = man && g ? (n >= g ? '목표 달성' : `${fmt(g - n)}자 남음`) : '';
-  const a = ed.ta.selectionStart, b = ed.ta.selectionEnd; $('#sel').textContent = ed.rel && b > a ? `선택 ${fmt(count(ed.ta.value.slice(a, b)))}자` : '';
+  const a = ed.ta.selectionStart, b = ed.ta.selectionEnd, full = s => `공백 포함 ${fmt(count(s))}자, 공백 제외 ${fmt(count(s.replace(/\s/g, '')))}자, 원고지 ${fmt(Math.ceil(s.length / 200))}장`; $('#sel').textContent = ed.rel && b > a ? `선택 ${fmt(count(ed.ta.value.slice(a, b)))}자` : ''; $('#cnt').onmouseenter = e => { e.target.title = full(ed.ta.value); }; $('#sel').onmouseenter = e => { e.target.title = full(ed.ta.value.slice(ed.ta.selectionStart, ed.ta.selectionEnd)); };
+  const td = cfg?.today?.d === day() ? cfg.today.n : 0; $('#today').textContent = td > 0 ? `오늘 ${fmt(td)}자` : '';
   for (const e of [L, R]) {
     e.dot.className = 'dot' + (!e.rel ? '' : saveErr ? ' bad' : e.dirty ? '' : ' ok'); e.dot.title = !e.rel ? '' : e.dirty ? '저장 중' : '저장됨'; if (!e.rel) { e.num.textContent = ''; continue; }
     const c = count(e.ta.value); e.num.textContent = (e.other ? e.other.slice(0, 14) + ', ' : '') + fmt(c) + '자';
@@ -476,13 +483,13 @@ function status() {
 document.addEventListener('selectionchange', () => status());
 function look() {
   const dark = cfg.theme === 'dark', s = document.documentElement.style; document.documentElement.dataset.theme = cfg.theme;
-  s.setProperty('--mfont', fontCss(cfg.font)); s.setProperty('--fs', cfg.fontSize + 'px'); s.setProperty('--lh', cfg.lineHeight); s.setProperty('--mw', cfg.width + 'px');
+  s.setProperty('--mfont', fontCss(cfg.font)); s.setProperty('--fs', cfg.fontSize + 'px'); s.setProperty('--lh', cfg.lineHeight); s.setProperty('--mw', cfg.width + 'px'); document.body.classList.toggle('tw', !!cfg.ty?.tw);
   document.documentElement.toggleAttribute('data-still', cfg.motion === false); $('#right').hidden = $('#mid').hidden = !cfg.split; $('main').style.setProperty('--sp', cfg.ratio || .5); $('main').classList.toggle('two', !!cfg.split); $('main').classList.toggle('swapped', !!(cfg.split && cfg.swap)); $('#splitBtn').classList.toggle('on', !!cfg.split); $('#darkBtn').replaceChildren(icon(dark ? 'sun' : 'moon'), dark ? '밝게' : '어둡게');
   for (const e of [L, R]) { e.unhit(); e.fn.firstChild.textContent = fontName(cfg.font); e.sz.textContent = cfg.fontSize; } if (K.ed) requestAnimationFrame(marks); status();
 }
 const setc = p => { Object.assign(cfg, p); api.cfg(p); look(); };
 let remT; function remember() { clearTimeout(remT); remT = setTimeout(remNow, 600); }
-function remNow() { if (!cfg) return; L.remember(); R.remember(); const last = { work, tab, left: L.rel, right: R.rel, tabsL: L.tabs, tabsR: R.tabs }; if (work) (cfg.lastIn ||= {})[work] = last; api.cfg({ pos: cfg.pos, last, lastIn: cfg.lastIn }); }
+function remNow() { if (!cfg) return; L.remember(); R.remember(); const last = { work, tab, left: L.rel, right: R.rel, tabsL: L.tabs, tabsR: R.tabs }; if (work) (cfg.lastIn ||= {})[work] = last; api.cfg({ pos: cfg.pos, last, lastIn: cfg.lastIn, ...(cfg.today ? { today: cfg.today } : {}) }); }
 let sysFonts = null;
 const fontMenu = guard(async b => {
   const q = el('input', { type: 'text', placeholder: '글꼴 이름 찾기', spellcheck: false }), l = el('div', { className: 'fl' }), box = el('div', { className: 'fonts' }, q, l); pop(b, [box]); if ($('#pop').hidden) return; $('#pop').style.width = '290px'; q.focus();
@@ -502,7 +509,7 @@ function viewMenu() {
   const rng = (label, key, min, max, step) => { const o = el('output', { textContent: cfg[key] }), i = el('input', { type: 'range', min, max, step, value: cfg[key] }); i.setAttribute('aria-label', label); i.oninput = () => { setc({ [key]: +i.value }); o.textContent = i.value; }; return el('label', { className: 'set' }, label, i, o); };
   const goal = el('input', { type: 'number', min: 0, step: 100, value: cfg.goal }); goal.onchange = () => setc({ goal: Math.max(0, Math.round(+goal.value) || 0) });
   const fb = el('button', { textContent: fontName(cfg.font), style: 'grid-column:2/4;text-align:left;border:1px solid var(--line)', onclick: () => fontMenu($('#viewBtn').parentNode) });
-  pop($('#viewBtn'), [seg('바탕', 'theme', { light: '밝게', sepia: '종이', dark: '어둡게' }), el('div', { className: 'set' }, '글꼴', fb), rng('글자 크기', 'fontSize', 12, 32, 1), rng('줄 간격', 'lineHeight', 1.4, 2.6, .1), rng('본문 폭', 'width', 440, 1100, 20), el('label', { className: 'set' }, '회차 목표', goal), el('hr'), (() => { const i = el('input', { type: 'checkbox', checked: cfg.motion !== false }); i.onchange = () => setc({ motion: i.checked }); return el('label', { className: 'set', style: 'display:flex' }, i, '부드러운 움직임'); })(), item('집중 모드 (F11)', () => document.body.classList.toggle('focus')), ...(api.web ? [] : [el('hr'), item('바탕화면에 아이콘 만들기', guard(async () => { await api.shortcut(); toast('바탕화면에 집필실 아이콘을 만들었습니다'); })), item(`업데이트 (지금 ${upd.now || ''})`, () => goUpdate())])]);
+  pop($('#viewBtn'), [seg('바탕', 'theme', { light: '밝게', sepia: '종이', dark: '어둡게' }), el('div', { className: 'set' }, '글꼴', fb), rng('글자 크기', 'fontSize', 12, 32, 1), rng('줄 간격', 'lineHeight', 1.4, 2.6, .1), rng('본문 폭', 'width', 440, 1100, 20), el('label', { className: 'set' }, '회차 목표', goal), el('hr'), (() => { const i = el('input', { type: 'checkbox', checked: cfg.motion !== false }); i.onchange = () => setc({ motion: i.checked }); return el('label', { className: 'set', style: 'display:flex' }, i, '부드러운 움직임'); })(), item('집필 편의 설정', () => Typing.settings()), item('집중 모드 (F11)', () => document.body.classList.toggle('focus')), ...(api.web ? [] : [el('hr'), item('바탕화면에 아이콘 만들기', guard(async () => { await api.shortcut(); toast('바탕화면에 집필실 아이콘을 만들었습니다'); })), item(`업데이트 (지금 ${upd.now || ''})`, () => goUpdate())])]);
   $('#pop').style.maxWidth = '360px'; $('#pop').style.width = '350px';
 }
 $('#viewBtn').onclick = viewMenu; $('#histX').onclick = () => $('#hist').close(); $('#splitBtn').onclick = () => split(!cfg.split);
