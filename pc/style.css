@@ -1,4 +1,5 @@
-@font-face{font-family:"Jipilsil Dots";src:url(../fonts/dots.ttf) format("truetype");unicode-range:U+2026}
+@font-face{font-family:"Jipilsil Dots";src:url(../fonts/marks.otf) format("opentype");unicode-range:U+2026}
+@font-face{font-family:"Jipilsil Quotes";src:url(../fonts/marks.otf) format("opentype");unicode-range:U+2018,U+2019,U+201C,U+201D}
 @font-face{font-family:Pretendard;src:url(../fonts/PretendardVariable.woff2) format("woff2");font-weight:45 920}
 :root{--bg:#e9ece8;--side:#f3f5f2;--paper:#fcfdfb;--ink:#22282a;--dim:#5f6a67;--line:#d5dad4;--hover:#e4e9e3;--on:#fff;--accent:#a63d2f;--accent-ink:#fff;--sel:#f0cfc8;color-scheme:light}
 [data-theme=sepia]{--bg:#e2d8c4;--side:#ece3d1;--paper:#f6efe0;--ink:#3b3226;--dim:#75664f;--line:#d3c6ad;--hover:#e3d8c2;--on:#f9f3e7;--accent:#96412d;--sel:#e6c7ae}

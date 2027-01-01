@@ -1,5 +1,5 @@
 // 집필 편의: 부호 자동 변환, 따옴표 짝, 장면 전환, 문단 옮기기
-const TY = { ell: '……', quote: true, pair: true, out: true, dash: true, mid: true, tw: false }, ty = k => ({ ...TY, ...cfg?.ty })[k];
+const TY = { ell: '……', quote: true, pair: true, out: true, dash: true, mid: true, round: true, tw: false }, ty = k => ({ ...TY, ...cfg?.ty })[k];
 const QUOTE = { '"': '“”', "'": '‘’' }, PAIR = { '[': ']', '(': ')', '「': '」', '『': '』', '〈': '〉', '《': '》' }, SHUT = '”’])」』〉》', OPEN = '“‘[(「『〈《';
 const isWord = c => !!c && /[^\s.,!?…~”’\])」』〉》]/.test(c);
 // 원고 a~b를 s로 바꾸고 커서를 at에 둔다. 모두 되돌리기에 남는다
@@ -69,7 +69,7 @@ const Typing = {
       item('장면 전환 넣기 (Ctrl+Enter)', () => this.scene(ed)), item('이 문서 부호 한꺼번에 맞추기', () => this.tidyDoc(ed)), item('집필 편의 설정', () => this.settings())]);
   },
   settings: guard(async () => {
-    const f = (key, label) => ({ key, label, check: true, value: ty(key) }), r = await form({ title: '집필 편의', ok: '저장', text: 'Shift+Enter 한 줄 띄우기, Ctrl+Enter 장면 전환, Alt+↑↓ 문단 옮기기, Ctrl+PageUp/PageDown 앞뒤 회차', fields: [{ key: 'ell', label: '... 을 치면', value: ty('ell'), options: [['……', '…… 로 바꾸기'], ['…', '… 로 바꾸기'], ['', '그대로 두기']] }, f('quote', '" 를 치면 “ ” 로 짝 맞추기'), f('pair', '괄호 짝 맞추기'), f('out', '따옴표 끝에서 Enter를 누르면 밖으로 나가기'), f('dash', '-- 를 — 로 바꾸기'), f('mid', '말줄임표 점을 글자 가운데 높이로 보이기'), f('tw', '쓰는 줄을 화면 가운데에 두기')] });
+    const f = (key, label) => ({ key, label, check: true, value: ty(key) }), r = await form({ title: '집필 편의', ok: '저장', text: 'Shift+Enter 한 줄 띄우기, Ctrl+Enter 장면 전환, Alt+↑↓ 문단 옮기기, Ctrl+PageUp/PageDown 앞뒤 회차', fields: [{ key: 'ell', label: '... 을 치면', value: ty('ell'), options: [['……', '…… 로 바꾸기'], ['…', '… 로 바꾸기'], ['', '그대로 두기']] }, f('quote', '" 를 치면 “ ” 로 짝 맞추기'), f('pair', '괄호 짝 맞추기'), f('out', '따옴표 끝에서 Enter를 누르면 밖으로 나가기'), f('dash', '-- 를 — 로 바꾸기'), f('mid', '말줄임표 점을 글자 가운데 높이로 보이기'), f('round', '따옴표를 둥근 모양으로 보이기'), f('tw', '쓰는 줄을 화면 가운데에 두기')] });
     if (r) setc({ ty: r });
   })
 };
